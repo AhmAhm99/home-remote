@@ -1,0 +1,89 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - name: Generate Android scaffold with IR support
+        run: |
+          flutter create --org com.homeremote --project-name home_remote --platforms=android /tmp/scaffold
+          cp -r /tmp/scaffold/android ./android
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF_MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.TRANSMIT_IR" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-feature android:name="android.hardware.consumerir" android:required="false" />
+              <application
+                  android:label="Home Remote"
+                  android:usesCleartextTraffic="true"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <meta-data android:name="flutterEmbedding" android:value="2" />
+              </application>
+          </manifest>
+          EOF_MANIFEST
+          cat > android/app/src/main/kotlin/com/homeremote/home_remote/MainActivity.kt <<'EOF_KT'
+          package com.homeremote.home_remote
+
+          import android.content.Context
+          import android.hardware.ConsumerIrManager
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "home_remote/ir")
+                      .setMethodCallHandler { call, result ->
+                          val ir = getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
+                          when (call.method) {
+                              "hasEmitter" -> result.success(ir?.hasIrEmitter() == true)
+                              "transmit" -> {
+                                  val freq = call.argument<Int>("freq")
+                                  val pattern = call.argument<List<Int>>("pattern")
+                                  if (ir == null || !ir.hasIrEmitter() || freq == null || pattern == null) {
+                                      result.success(false)
+                                  } else {
+                                      try {
+                                          ir.transmit(freq, pattern.toIntArray())
+                                          result.success(true)
+                                      } catch (e: Exception) {
+                                          result.error("IR", e.message, null)
+                                      }
+                                  }
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
+          }
+          EOF_KT
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-remote-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
