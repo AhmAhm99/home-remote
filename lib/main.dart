@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// ===== IR service =====
+// ===== IR service (Android ConsumerIrManager) =====
 class IrService {
   static const _ch = MethodChannel('home_remote/ir');
 
@@ -27,18 +27,45 @@ class IrService {
   }
 }
 
-// ===== IR codes =====
+// ===== IR encoders =====
 class IrFrame {
   final int freq;
   final List<int> pattern;
   const IrFrame(this.freq, this.pattern);
 }
 
+List<int> _word32(int word, {int h1 = 9000, int h2 = 4500}) {
+  final p = <int>[h1, h2];
+  for (var i = 0; i < 32; i++) {
+    p.add(560);
+    p.add(((word >> i) & 1) == 1 ? 1690 : 560);
+  }
+  p.add(560);
+  return p;
+}
+
+List<int> _nec(int addr, int cmd) =>
+    _word32((addr & 0xFF) | ((~addr & 0xFF) << 8) | ((cmd & 0xFF) << 16) | ((~cmd & 0xFF) << 24));
+
+List<int> _samsung(int addr, int cmd) => _word32(
+    (addr & 0xFF) | ((addr & 0xFF) << 8) | ((cmd & 0xFF) << 16) | ((~cmd & 0xFF) << 24),
+    h1: 4500,
+    h2: 4500);
+
+List<int> _sirc(int cmd, int addr, int addrBits) {
+  final p = <int>[2400, 600];
+  final bits = (cmd & 0x7F) | (addr << 7);
+  for (var i = 0; i < 7 + addrBits; i++) {
+    p.add(((bits >> i) & 1) == 1 ? 1200 : 600);
+    p.add(600);
+  }
+  return p;
+}
+
 enum IrProto { nec, samsung32, sirc12 }
 
 class IrProfile {
-  final String id;
-  final String name;
+  final String id, name;
   final IrProto proto;
   final int address;
   final Map<String, int> codes;
@@ -49,35 +76,13 @@ class IrProfile {
     if (c == null) return null;
     switch (proto) {
       case IrProto.nec:
-        return IrFrame(38000, _nec(address, c, invertAddress: true));
+        return IrFrame(38000, _nec(address, c));
       case IrProto.samsung32:
-        return IrFrame(38000, _nec(address, c, invertAddress: false));
+        return IrFrame(38000, _samsung(address, c));
       case IrProto.sirc12:
-        return IrFrame(40000, _sirc12(address, c));
+        return IrFrame(40000, _sirc(c, address, 5));
     }
   }
-}
-
-List<int> _nec(int addr, int cmd, {required bool invertAddress}) {
-  final b1 = invertAddress ? (~addr & 0xFF) : addr;
-  final word = (addr & 0xFF) | (b1 << 8) | ((cmd & 0xFF) << 16) | ((~cmd & 0xFF) << 24);
-  final p = <int>[9000, 4500];
-  for (var i = 0; i < 32; i++) {
-    p.add(560);
-    p.add(((word >> i) & 1) == 1 ? 1690 : 560);
-  }
-  p.add(560);
-  return p;
-}
-
-List<int> _sirc12(int addr, int cmd) {
-  final p = <int>[2400, 600];
-  final bits = (cmd & 0x7F) | ((addr & 0x1F) << 7);
-  for (var i = 0; i < 12; i++) {
-    p.add(((bits >> i) & 1) == 1 ? 1200 : 600);
-    p.add(600);
-  }
-  return p;
 }
 
 const profiles = <IrProfile>[
@@ -102,11 +107,21 @@ const profiles = <IrProfile>[
 ];
 
 IrProfile profileById(String id) =>
-    profiles.firstWhere((p) => p.id == id, orElse: () => profiles.first);
+    profiles.firstWhere((p) => p.id == id, orElse: () => profiles.last);
+
+String pickProfile(String type, String brand) {
+  final b = brand.toLowerCase();
+  if (type == 'tv') {
+    if (b == 'samsung') return 'samsung_tv';
+    if (b == 'lg') return 'lg_tv';
+    if (b == 'sony') return 'sony_tv';
+  }
+  return 'custom';
+}
 
 IrFrame? necFrame(int? addr, int? cmd) {
   if (addr == null || cmd == null || addr < 0 || addr > 255 || cmd < 0 || cmd > 255) return null;
-  return IrFrame(38000, _nec(addr, cmd, invertAddress: true));
+  return IrFrame(38000, _nec(addr, cmd));
 }
 
 IrFrame? parsePronto(String text) {
@@ -137,19 +152,126 @@ IrFrame? parsePronto(String text) {
 class CustomBtn {
   String label, type, a, b;
   CustomBtn(this.label, this.type, this.a, [this.b = '']);
-  IrFrame? frame() => type == 'pronto'
-      ? parsePronto(a)
-      : necFrame(int.tryParse(a.trim(), radix: 16), int.tryParse(b.trim(), radix: 16));
+  factory CustomBtn.raw(String label, IrFrame f) =>
+      CustomBtn(label, 'raw', '${f.freq}', f.pattern.join(','));
+  IrFrame? frame() {
+    try {
+      if (type == 'pronto') return parsePronto(a);
+      if (type == 'raw') {
+        return IrFrame(int.parse(a), b.split(',').map(int.parse).toList());
+      }
+      return necFrame(int.tryParse(a.trim(), radix: 16), int.tryParse(b.trim(), radix: 16));
+    } catch (_) {
+      return null;
+    }
+  }
+
   Map<String, dynamic> toJson() => {'label': label, 'type': type, 'a': a, 'b': b};
   factory CustomBtn.fromJson(Map<String, dynamic> j) =>
       CustomBtn(j['label'], j['type'], j['a'], j['b'] ?? '');
+}
+
+// ===== Flipper-IRDB (.ir files) parser =====
+List<int> _hex(String s) =>
+    s.trim().split(RegExp(r'\s+')).map((e) => int.tryParse(e, radix: 16) ?? 0).toList();
+
+IrFrame? _fromParsed(String proto, String a, String c) {
+  final ab = _hex(a), cb = _hex(c);
+  if (ab.isEmpty || cb.isEmpty) return null;
+  final a1 = ab.length > 1 ? ab[1] : 0;
+  final c1 = cb.length > 1 ? cb[1] : 0;
+  switch (proto) {
+    case 'NEC':
+      return IrFrame(38000, _nec(ab[0], cb[0]));
+    case 'NECext':
+      return IrFrame(38000, _word32((ab[0] | (a1 << 8)) | ((cb[0] | (c1 << 8)) << 16)));
+    case 'Samsung32':
+      return IrFrame(38000, _samsung(ab[0], cb[0]));
+    case 'SIRC':
+      return IrFrame(40000, _sirc(cb[0], ab[0], 5));
+    case 'SIRC15':
+      return IrFrame(40000, _sirc(cb[0], ab[0], 8));
+    case 'SIRC20':
+      return IrFrame(40000, _sirc(cb[0], ab[0] | (a1 << 8), 13));
+  }
+  return null;
+}
+
+List<CustomBtn> parseIr(String text) {
+  final out = <CustomBtn>[];
+  for (final block in text.split(RegExp(r'^#', multiLine: true))) {
+    final m = <String, String>{};
+    for (final l in block.split('\n')) {
+      final i = l.indexOf(':');
+      if (i > 0) m[l.substring(0, i).trim()] = l.substring(i + 1).trim();
+    }
+    final name = m['name'];
+    if (name == null) continue;
+    IrFrame? f;
+    if (m['type'] == 'raw') {
+      final fr = int.tryParse(m['frequency'] ?? '') ?? 38000;
+      final d = (m['data'] ?? '')
+          .split(RegExp(r'\s+'))
+          .map((e) => int.tryParse(e))
+          .whereType<int>()
+          .toList();
+      if (d.length >= 2) f = IrFrame(fr, d);
+    } else if (m['type'] == 'parsed') {
+      f = _fromParsed(m['protocol'] ?? '', m['address'] ?? '', m['command'] ?? '');
+    }
+    if (f != null) out.add(CustomBtn.raw(name, f));
+  }
+  return out;
+}
+
+Future<String> httpGet(String url) async {
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final r = await c.getUrl(Uri.parse(url));
+    r.headers.set('User-Agent', 'home-remote');
+    final res = await r.close().timeout(const Duration(seconds: 25));
+    final txt = await res.transform(utf8.decoder).join();
+    if (res.statusCode >= 300) throw HttpException('HTTP ${res.statusCode}');
+    return txt;
+  } finally {
+    c.close();
+  }
+}
+
+IconData? iconFor(String raw) {
+  final n = raw.toLowerCase().replaceAll('_', ' ').trim();
+  bool has(String s) => n.contains(s);
+  if (has('mute')) return Icons.volume_off;
+  if (has('vol') && (has('up') || has('+'))) return Icons.volume_up;
+  if (has('vol') && (has('down') || has('-'))) return Icons.volume_down;
+  if (has('power') || n == 'on' || n == 'off' || has('standby') || has('pwr')) {
+    return Icons.power_settings_new;
+  }
+  if (has('menu')) return Icons.menu;
+  if (has('home')) return Icons.home_outlined;
+  if (has('back') || has('return') || has('exit')) return Icons.arrow_back;
+  if (has('input') || has('source')) return Icons.input;
+  if (has('pause')) return Icons.pause;
+  if (has('play')) return Icons.play_arrow;
+  if (has('stop')) return Icons.stop;
+  if (has('next') || has('ff') || has('fwd')) return Icons.skip_next;
+  if (has('prev') || has('rew')) return Icons.skip_previous;
+  if (RegExp(r'^(up|arrow up|nav up)$').hasMatch(n)) return Icons.keyboard_arrow_up;
+  if (RegExp(r'^(down|arrow down|nav down)$').hasMatch(n)) return Icons.keyboard_arrow_down;
+  if (RegExp(r'^(left|arrow left|nav left)$').hasMatch(n)) return Icons.keyboard_arrow_left;
+  if (RegExp(r'^(right|arrow right|nav right)$').hasMatch(n)) return Icons.keyboard_arrow_right;
+  if (has('swing')) return Icons.swap_vert;
+  if (has('fan')) return Icons.air;
+  if (has('timer') || has('sleep')) return Icons.timer;
+  if (has('mode')) return Icons.tune;
+  return null;
 }
 
 // ===== Strings (Arabic / English) =====
 const strings = <String, Map<String, String>>{
   'ar': {
     'app': 'ريموت المنزل', 'devices': 'الأجهزة', 'remote': 'الريموت', 'settings': 'الإعدادات',
-    'add': 'إضافة جهاز', 'name': 'اسم الجهاز', 'brand': 'الشركة والنوع', 'model': 'الطراز',
+    'add': 'إضافة جهاز', 'name': 'اسم الجهاز', 'brand': 'الشركة', 'model': 'الطراز',
     'version': 'إصدار النظام', 'save': 'حفظ', 'cancel': 'إلغاء', 'delete': 'حذف الجهاز',
     'none': 'لا توجد أجهزة. أضف جهازاً أولاً.', 'pick': 'اختر جهازاً من القائمة',
     'noIr': 'هذا الهاتف لا يملك مرسل أشعة تحت الحمراء (IR).',
@@ -167,11 +289,17 @@ const strings = <String, Map<String, String>>{
     'haHelp': 'أنشئ الرمز من ملفك الشخصي في Home Assistant. استخدم عنوان الشبكة المحلية مثل http://192.168.1.10:8123',
     'addBtn': 'إضافة زر IR', 'label': 'اسم الزر', 'pronto': 'كود Pronto', 'nec': 'كود NEC', 'code': 'كود Pronto (hex)',
     'addr': 'العنوان (hex)', 'cmd': 'الأمر (hex)', 'badCode': 'الكود غير صالح.',
-    'customHelp': 'أضف أي زر IR لأي جهاز (مكيّف، مروحة، سماعة، ريسيفر) بكود Pronto أو NEC. اضغط مطولاً على الزر لحذفه.',
+    'customHelp': 'اضغط مطولاً على أي زر لحذفه.',
+    'pickType': 'نوع الجهاز', 'pickBrand': 'الشركة المصنعة', 'brandOther': 'أخرى', 'irdb': 'تحميل أكواد IR من الإنترنت',
+    'loaded': 'تم تحميل %n زر', 'noButtons': 'لا توجد أزرار مدعومة في هذا الملف.', 'search': 'بحث',
+    'clear': 'مسح الأزرار', 'buttons': 'الأزرار', 'count': 'جهاز', 'irdbHelp': 'اختر النوع ثم الشركة ثم الطراز. المصدر: قاعدة بيانات Flipper-IRDB المفتوحة.',
+    't_tv': 'تلفزيون', 't_ac': 'مكيّف', 't_fan': 'مروحة', 't_speaker': 'سماعة / ساوندبار', 't_receiver': 'مضخم صوت',
+    't_stb': 'ريسيفر / ستالايت', 't_projector': 'بروجكتر', 't_streamer': 'جهاز بث', 't_light': 'إضاءة',
+    't_heater': 'مدفأة', 't_purifier': 'منقي هواء', 't_vacuum': 'مكنسة', 't_lock': 'قفل ذكي', 't_curtain': 'ستائر', 't_other': 'أخرى',
   },
   'en': {
     'app': 'Home Remote', 'devices': 'Devices', 'remote': 'Remote', 'settings': 'Settings',
-    'add': 'Add device', 'name': 'Device name', 'brand': 'Brand and type', 'model': 'Model',
+    'add': 'Add device', 'name': 'Device name', 'brand': 'Brand', 'model': 'Model',
     'version': 'System version', 'save': 'Save', 'cancel': 'Cancel', 'delete': 'Delete device',
     'none': 'No devices yet. Add one first.', 'pick': 'Pick a device from the list',
     'noIr': 'This phone has no infrared (IR) emitter.',
@@ -189,9 +317,86 @@ const strings = <String, Map<String, String>>{
     'haHelp': 'Create the token in your Home Assistant profile. Use a local address such as http://192.168.1.10:8123',
     'addBtn': 'Add IR button', 'label': 'Button name', 'pronto': 'Pronto code', 'nec': 'NEC code', 'code': 'Pronto code (hex)',
     'addr': 'Address (hex)', 'cmd': 'Command (hex)', 'badCode': 'The code is not valid.',
-    'customHelp': 'Add any IR button for any device (AC, fan, speaker, receiver) using a Pronto or NEC code. Long-press a button to delete it.',
+    'customHelp': 'Long-press any button to delete it.',
+    'pickType': 'Device type', 'pickBrand': 'Brand', 'brandOther': 'Other', 'irdb': 'Load IR codes online',
+    'loaded': 'Loaded %n buttons', 'noButtons': 'No supported buttons in this file.', 'search': 'Search',
+    'clear': 'Clear buttons', 'buttons': 'Buttons', 'count': 'devices', 'irdbHelp': 'Pick the type, then brand, then model. Source: the open Flipper-IRDB database.',
+    't_tv': 'TV', 't_ac': 'Air conditioner', 't_fan': 'Fan', 't_speaker': 'Speaker / Soundbar', 't_receiver': 'AV receiver',
+    't_stb': 'Set-top box', 't_projector': 'Projector', 't_streamer': 'Streamer', 't_light': 'Lighting',
+    't_heater': 'Heater', 't_purifier': 'Air purifier', 't_vacuum': 'Vacuum', 't_lock': 'Smart lock', 't_curtain': 'Curtains', 't_other': 'Other',
   },
 };
+
+// ===== Device catalog: types and brands =====
+class TypeInfo {
+  final String id;
+  final IconData icon;
+  final Color color;
+  final List<String> brands;
+  const TypeInfo(this.id, this.icon, this.color, this.brands);
+}
+
+const typeInfos = <TypeInfo>[
+  TypeInfo('tv', Icons.tv, Color(0xFF4C8DFF), [
+    'Samsung', 'LG', 'Sony', 'TCL', 'Hisense', 'Xiaomi', 'Philips', 'Panasonic', 'Toshiba', 'Sharp',
+    'Haier', 'Skyworth', 'Vizio', 'Hitachi', 'Sanyo', 'JVC', 'Grundig', 'Telefunken', 'Konka',
+    'Changhong', 'Nikai', 'Star-X', 'Geepas', 'Haiwa', 'Tornado', 'Fresh', 'Sansui', 'Funai', 'Insignia', 'Roku TV',
+  ]),
+  TypeInfo('ac', Icons.ac_unit, Color(0xFF22C7E6), [
+    'LG', 'Samsung', 'Gree', 'Midea', 'Carrier', 'Daikin', 'Mitsubishi Electric', 'Mitsubishi Heavy',
+    'Panasonic', 'Hisense', 'Haier', 'TCL', 'Toshiba', 'Fujitsu', 'Hitachi', 'Sharp', 'Trane', 'York',
+    'Nikai', 'Kelvinator', 'Whirlpool', 'Electrolux', 'Bosch', 'Beko', 'Tornado', 'Fresh', 'Zamil',
+    'General', 'O General', 'Gibson', 'Sumo', 'Super General', 'Haam', 'Kenwood', 'Aux', 'Chigo',
+  ]),
+  TypeInfo('fan', Icons.air, Color(0xFF2DD4A7), [
+    'Dyson', 'Xiaomi', 'Rowenta', 'Honeywell', 'Philips', 'Bionaire', 'Lasko', 'Vornado', 'Tornado',
+    'Panasonic', 'Midea', 'Dreo', 'Black+Decker', 'Geepas', 'Olsenmark', 'Toshiba', 'Hunter', 'Hampton Bay',
+  ]),
+  TypeInfo('speaker', Icons.speaker, Color(0xFFA78BFA), [
+    'Sonos', 'JBL', 'Bose', 'Samsung', 'LG', 'Sony', 'Yamaha', 'Harman Kardon', 'Philips', 'Polk',
+    'Denon', 'Marshall', 'Edifier', 'Creative', 'Logitech', 'Xiaomi', 'Bang & Olufsen', 'Klipsch', 'Vizio', 'TCL',
+  ]),
+  TypeInfo('receiver', Icons.surround_sound, Color(0xFF8B5CF6), [
+    'Denon', 'Marantz', 'Yamaha', 'Onkyo', 'Pioneer', 'Sony', 'Harman Kardon', 'Anthem', 'NAD',
+    'Cambridge Audio', 'Arcam', 'Rotel', 'Integra', 'Sherwood', 'Kenwood',
+  ]),
+  TypeInfo('stb', Icons.settings_input_antenna, Color(0xFFFB923C), [
+    'Dish', 'Sky', 'Cisco', 'Motorola', 'Arris', 'Humax', 'Echostar', 'Strong', 'Starsat', 'Geant',
+    'Hellobox', 'Dreambox', 'Openbox', 'Tiger', 'Jazeera', 'OSN', 'beIN', 'STC TV', 'Zain', 'Etisalat', 'Technomate',
+  ]),
+  TypeInfo('projector', Icons.video_camera_back, Color(0xFFF472B6), [
+    'Epson', 'BenQ', 'Optoma', 'ViewSonic', 'Sony', 'Panasonic', 'Acer', 'Xiaomi', 'Anker Nebula',
+    'LG', 'Samsung', 'NEC', 'InFocus', 'Hitachi', 'Casio', 'Vivitek', 'Sharp', 'Dell',
+  ]),
+  TypeInfo('streamer', Icons.cast, Color(0xFFEF4444), [
+    'Apple TV', 'Roku', 'Amazon Fire TV', 'Google Chromecast', 'Nvidia Shield', 'Xiaomi Mi Box',
+    'Android TV Box', 'Formuler', 'MAG', 'Zidoo', 'Mecool', 'Homatics', 'Tanix',
+  ]),
+  TypeInfo('light', Icons.lightbulb, Color(0xFFFACC15), [
+    'Philips Hue', 'IKEA Tradfri', 'Yeelight', 'LIFX', 'Nanoleaf', 'TP-Link Kasa', 'Govee', 'Sengled',
+    'Aqara', 'Tuya', 'Shelly', 'WiZ', 'Ledvance', 'Osram', 'Xiaomi', 'Sonoff', 'Eufy',
+  ]),
+  TypeInfo('heater', Icons.whatshot, Color(0xFFF97316), [
+    'De\'Longhi', 'Dyson', 'Honeywell', 'Rowenta', 'Vornado', 'Lasko', 'Midea', 'Xiaomi', 'Tornado',
+    'Olsenmark', 'Geepas', 'Stiebel Eltron', 'Mill',
+  ]),
+  TypeInfo('purifier', Icons.eco, Color(0xFF4ADE80), [
+    'Dyson', 'Xiaomi', 'Philips', 'Blueair', 'Coway', 'Levoit', 'Sharp', 'Honeywell', 'Samsung', 'LG', 'IQAir', 'Winix',
+  ]),
+  TypeInfo('vacuum', Icons.cleaning_services, Color(0xFF6366F1), [
+    'Roborock', 'iRobot Roomba', 'Xiaomi', 'Ecovacs', 'Dreame', 'Eufy', 'Shark', 'Samsung', 'LG', 'Narwal', 'Dyson',
+  ]),
+  TypeInfo('lock', Icons.lock, Color(0xFF94A3B8), [
+    'Yale', 'Aqara', 'Xiaomi', 'Samsung', 'August', 'Schlage', 'Nuki', 'Ultraloq', 'Eufy', 'Philips', 'Hafele', 'TTLock', 'Kwikset',
+  ]),
+  TypeInfo('curtain', Icons.blinds, Color(0xFFD6A86A), [
+    'Aqara', 'Somfy', 'Dooya', 'Xiaomi', 'Tuya', 'Zemismart', 'IKEA', 'SwitchBot', 'Lutron', 'Hunter Douglas', 'Graywind',
+  ]),
+  TypeInfo('other', Icons.devices_other, Color(0xFF9CA3AF), []),
+];
+
+TypeInfo typeOf(String id) =>
+    typeInfos.firstWhere((t) => t.id == id, orElse: () => typeInfos.last);
 
 // ===== Home Assistant =====
 const haDomains = ['light', 'switch', 'fan', 'cover', 'lock', 'climate', 'media_player', 'vacuum'];
@@ -378,16 +583,18 @@ const accents = <Color>[
 ];
 
 class Dev {
-  String id, name, profile, model, ver;
+  String id, name, type, brand, model, ver, profile;
   List<CustomBtn> custom;
-  Dev(this.id, this.name, this.profile, this.model, this.ver, [List<CustomBtn>? c])
+  Dev(this.id, this.name, this.type, this.brand, this.model, this.ver, this.profile,
+      [List<CustomBtn>? c])
       : custom = c ?? [];
   Map<String, dynamic> toJson() => {
-        'id': id, 'name': name, 'profile': profile, 'model': model, 'ver': ver,
-        'custom': custom.map((e) => e.toJson()).toList(),
+        'id': id, 'name': name, 'type': type, 'brand': brand, 'model': model, 'ver': ver,
+        'profile': profile, 'custom': custom.map((e) => e.toJson()).toList(),
       };
   factory Dev.fromJson(Map<String, dynamic> j) => Dev(
-        j['id'], j['name'], j['profile'], j['model'] ?? '', j['ver'] ?? '',
+        j['id'], j['name'], j['type'] ?? 'tv', j['brand'] ?? '', j['model'] ?? '', j['ver'] ?? '',
+        j['profile'] ?? 'custom',
         ((j['custom'] ?? []) as List).map((e) => CustomBtn.fromJson(Map<String, dynamic>.from(e))).toList(),
       );
 }
@@ -415,9 +622,9 @@ class AppState extends ChangeNotifier {
   }
 
   List<Dev> devs = [
-    Dev('1', 'Samsung TV', 'samsung_tv', 'QN90C 65"', 'Tizen 7.0'),
-    Dev('2', 'LG TV', 'lg_tv', 'OLED C3', 'webOS 23'),
-    Dev('3', 'Sony TV', 'sony_tv', 'KD-55X80J', 'Google TV 12'),
+    Dev('1', 'Samsung TV', 'tv', 'Samsung', 'QN90C 65"', 'Tizen 7.0', 'samsung_tv'),
+    Dev('2', 'LG TV', 'tv', 'LG', 'OLED C3', 'webOS 23', 'lg_tv'),
+    Dev('3', 'Sony TV', 'tv', 'Sony', 'KD-55X80J', 'Google TV 12', 'sony_tv'),
   ];
 
   String t(String k) => strings[lang]![k] ?? k;
@@ -429,21 +636,23 @@ class AppState extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString('state');
     if (raw == null) return;
-    final j = jsonDecode(raw) as Map<String, dynamic>;
-    lang = j['lang'] ?? lang;
-    shape = j['shape'] ?? shape;
-    bg = j['bg'] ?? bg;
-    accent = j['accent'] ?? accent;
-    dim = (j['dim'] ?? dim).toDouble();
-    icon = (j['icon'] ?? icon).toDouble();
-    btn = (j['btn'] ?? btn).toDouble();
-    showVer = j['showVer'] ?? showVer;
-    sel = j['sel'];
-    haUrl = j['haUrl'] ?? '';
-    haToken = j['haToken'] ?? '';
-    if (j['devs'] != null) {
-      devs = (j['devs'] as List).map((e) => Dev.fromJson(e)).toList();
-    }
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      lang = j['lang'] ?? lang;
+      shape = j['shape'] ?? shape;
+      bg = j['bg'] ?? bg;
+      accent = j['accent'] ?? accent;
+      dim = (j['dim'] ?? dim).toDouble();
+      icon = (j['icon'] ?? icon).toDouble();
+      btn = (j['btn'] ?? btn).toDouble();
+      showVer = j['showVer'] ?? showVer;
+      sel = j['sel'];
+      haUrl = j['haUrl'] ?? '';
+      haToken = j['haToken'] ?? '';
+      if (j['devs'] != null) {
+        devs = (j['devs'] as List).map((e) => Dev.fromJson(Map<String, dynamic>.from(e))).toList();
+      }
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -490,8 +699,7 @@ class HomeRemoteApp extends StatelessWidget {
             useMaterial3: true,
           ),
           builder: (c, child) => Directionality(
-            textDirection:
-                app.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+            textDirection: app.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
             child: child!,
           ),
           home: const Shell(),
@@ -529,8 +737,7 @@ class _ShellState extends State<Shell> {
           backgroundColor: Colors.transparent,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
-            title: Text(app.t('app'),
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+            title: Text(app.t('app'), style: const TextStyle(fontWeight: FontWeight.w800)),
             actions: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -552,12 +759,9 @@ class _ShellState extends State<Shell> {
             selectedIndex: tab,
             onDestinationSelected: (i) => setState(() => tab = i),
             destinations: [
-              NavigationDestination(
-                  icon: const Icon(Icons.home_outlined), label: app.t('devices')),
-              NavigationDestination(
-                  icon: const Icon(Icons.settings_remote), label: app.t('remote')),
-              NavigationDestination(
-                  icon: const Icon(Icons.tune), label: app.t('settings')),
+              NavigationDestination(icon: const Icon(Icons.home_outlined), label: app.t('devices')),
+              NavigationDestination(icon: const Icon(Icons.settings_remote), label: app.t('remote')),
+              NavigationDestination(icon: const Icon(Icons.tune), label: app.t('settings')),
             ],
           ),
         ),
@@ -566,12 +770,12 @@ class _ShellState extends State<Shell> {
   }
 }
 
-Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap}) {
+Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap, Color? tint}) {
   final r = BorderRadius.circular(app.shape == 'square' ? 10 : 22);
   return Material(
-    color: Colors.black.withOpacity(.35),
+    color: tint == null ? Colors.black.withOpacity(.35) : Color.alphaBlend(tint.withOpacity(.16), Colors.black.withOpacity(.4)),
     shape: RoundedRectangleBorder(
-        borderRadius: r, side: const BorderSide(color: Colors.white24)),
+        borderRadius: r, side: BorderSide(color: tint == null ? Colors.white24 : tint.withOpacity(.5))),
     child: InkWell(
       borderRadius: r,
       onTap: onTap,
@@ -580,67 +784,110 @@ Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap}) {
   );
 }
 
+Widget typeBadge(TypeInfo ti, double size) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [ti.color, ti.color.withOpacity(.55)]),
+        borderRadius: BorderRadius.circular(app.radius(size)),
+        boxShadow: [BoxShadow(color: ti.color.withOpacity(.45), blurRadius: 14, offset: const Offset(0, 5))],
+      ),
+      child: Icon(ti.icon, size: size * .52, color: Colors.white),
+    );
+
 // ===== Devices page =====
-class DevicesPage extends StatelessWidget {
+class DevicesPage extends StatefulWidget {
   final VoidCallback onOpen;
   const DevicesPage({super.key, required this.onOpen});
   @override
+  State<DevicesPage> createState() => _DevicesPageState();
+}
+
+class _DevicesPageState extends State<DevicesPage> {
+  String filter = 'all';
+
+  @override
   Widget build(BuildContext context) {
+    final usedTypes = typeInfos.where((t) => app.devs.any((d) => d.type == t.id)).toList();
+    final list = app.devs.where((d) => filter == 'all' || d.type == filter).toList();
+    final w = app.icon + 110;
     return ListView(padding: const EdgeInsets.all(16), children: [
+      glass(
+        child: Row(children: [
+          const Icon(Icons.home_filled, size: 30),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text('${app.devs.length + app.haEntities.length} ${app.t('count')}',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          ),
+          FilledButton.icon(
+            onPressed: () => addDeviceSheet(context),
+            icon: const Icon(Icons.add),
+            label: Text(app.t('add')),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 4),
+            child: ChoiceChip(
+              label: Text(app.t('devices')),
+              selected: filter == 'all',
+              onSelected: (_) => setState(() => filter = 'all'),
+            ),
+          ),
+          for (final t in usedTypes)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: ChoiceChip(
+                avatar: Icon(t.icon, size: 18, color: t.color),
+                label: Text(app.t('t_${t.id}')),
+                selected: filter == t.id,
+                onSelected: (_) => setState(() => filter = t.id),
+              ),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 12),
       Wrap(spacing: 12, runSpacing: 12, children: [
-        for (final d in app.devs)
+        for (final d in list)
           SizedBox(
-            width: app.icon + 110,
+            width: w,
             child: glass(
+              tint: typeOf(d.type).color,
               onTap: () {
                 app.change(() => app.sel = d.id);
-                onOpen();
+                widget.onOpen();
               },
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  width: app.icon,
-                  height: app.icon,
-                  decoration: BoxDecoration(
-                    color: app.sel == d.id
-                        ? app.accentColor.withOpacity(.35)
-                        : Colors.white12,
-                    borderRadius: BorderRadius.circular(app.radius(app.icon)),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Icon(Icons.tv, size: app.icon * .5),
-                ),
-                const SizedBox(height: 8),
-                Text(d.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                typeBadge(typeOf(d.type), app.icon),
+                const SizedBox(height: 10),
+                Text(d.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                Text(app.t('t_${d.type}'), style: TextStyle(fontSize: 12, color: typeOf(d.type).color)),
                 if (app.showVer) ...[
-                  Text(profileById(d.profile).name,
-                      style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                  Text('${d.model} · ${d.ver}',
-                      style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                  const SizedBox(height: 2),
+                  Text('${d.brand} ${d.model}'.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                  if (d.ver.isNotEmpty)
+                    Text(d.ver, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
                 ],
               ]),
             ),
           ),
-        SizedBox(
-          width: app.icon + 110,
-          height: app.icon + 90,
-          child: glass(
-            onTap: () => addDialog(context),
-            child: Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.add, size: 32),
-              Text(app.t('add')),
-            ])),
-          ),
-        ),
       ]),
       if (app.haEntities.isNotEmpty) ...[
-        const SizedBox(height: 20),
-        Text('Home Assistant', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 22),
+        const Text('Home Assistant', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         const SizedBox(height: 10),
         Wrap(spacing: 12, runSpacing: 12, children: [
           for (final e in app.haEntities)
             SizedBox(
-              width: app.icon + 110,
+              width: w,
               child: glass(
                 onTap: () => showModalBottomSheet(
                   context: context,
@@ -672,48 +919,219 @@ class DevicesPage extends StatelessWidget {
     ]);
   }
 
-  void addDialog(BuildContext context) {
-    final name = TextEditingController(),
+  void addDeviceSheet(BuildContext context) {
+    var type = 'tv';
+    String? brand;
+    final other = TextEditingController(),
         model = TextEditingController(),
-        ver = TextEditingController();
-    var prof = profiles.first.id;
-    showDialog(
+        ver = TextEditingController(),
+        name = TextEditingController();
+    showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
-          title: Text(app.t('add')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: name, decoration: InputDecoration(labelText: app.t('name'))),
-              DropdownButtonFormField<String>(
-                value: prof,
-                decoration: InputDecoration(labelText: app.t('brand')),
-                items: [
-                  for (final p in profiles)
-                    DropdownMenuItem(value: p.id, child: Text(p.name))
-                ],
-                onChanged: (v) => set(() => prof = v!),
-              ),
-              TextField(controller: model, decoration: InputDecoration(labelText: app.t('model'))),
-              TextField(controller: ver, decoration: InputDecoration(labelText: app.t('version'))),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
-            FilledButton(
-              onPressed: () {
-                if (name.text.trim().isEmpty) return;
-                final id = DateTime.now().millisecondsSinceEpoch.toString();
-                app.change(() {
-                  app.devs.add(Dev(id, name.text.trim(), prof, model.text.trim(), ver.text.trim()));
-                  app.sel = id;
-                });
-                Navigator.pop(c);
-              },
-              child: Text(app.t('save')),
+        builder: (c, set) {
+          final ti = typeOf(type);
+          final brandItems = <String>{...ti.brands, app.t('brandOther')}.toList();
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(app.t('add'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                Text(app.t('pickType'), style: const TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final x in typeInfos)
+                    ChoiceChip(
+                      avatar: Icon(x.icon, size: 18, color: x.color),
+                      label: Text(app.t('t_${x.id}')),
+                      selected: type == x.id,
+                      onSelected: (_) => set(() {
+                        type = x.id;
+                        brand = null;
+                      }),
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: brand,
+                  isExpanded: true,
+                  menuMaxHeight: 320,
+                  decoration: InputDecoration(labelText: app.t('pickBrand')),
+                  items: [for (final b in brandItems) DropdownMenuItem(value: b, child: Text(b))],
+                  onChanged: (v) => set(() => brand = v),
+                ),
+                if (brand == app.t('brandOther') || ti.brands.isEmpty)
+                  TextField(controller: other, decoration: InputDecoration(labelText: app.t('brand'))),
+                TextField(controller: model, decoration: InputDecoration(labelText: app.t('model'))),
+                TextField(controller: ver, decoration: InputDecoration(labelText: app.t('version'))),
+                TextField(controller: name, decoration: InputDecoration(labelText: app.t('name'))),
+                const SizedBox(height: 14),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      final b = (brand == app.t('brandOther') || ti.brands.isEmpty)
+                          ? other.text.trim()
+                          : (brand ?? '');
+                      final nm = name.text.trim().isEmpty
+                          ? '$b ${app.t('t_$type')}'.trim()
+                          : name.text.trim();
+                      final id = DateTime.now().millisecondsSinceEpoch.toString();
+                      app.change(() {
+                        app.devs.add(Dev(id, nm, type, b, model.text.trim(), ver.text.trim(), pickProfile(type, b)));
+                        app.sel = id;
+                      });
+                      Navigator.pop(c);
+                    },
+                    child: Text(app.t('save')),
+                  ),
+                ]),
+              ]),
             ),
-          ],
-        ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ===== Online IR code browser (Flipper-IRDB) =====
+const irdbRepo = 'Lucaslhm/Flipper-IRDB';
+
+class IrdbBrowser extends StatefulWidget {
+  final void Function(List<CustomBtn>) onPick;
+  const IrdbBrowser({super.key, required this.onPick});
+  @override
+  State<IrdbBrowser> createState() => _IrdbBrowserState();
+}
+
+class _IrdbBrowserState extends State<IrdbBrowser> {
+  final List<String> path = [];
+  List<Map<String, dynamic>> items = [];
+  bool loading = true;
+  String? err;
+  String q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      err = null;
+      q = '';
+    });
+    try {
+      final p = path.map(Uri.encodeComponent).join('/');
+      final url = 'https://api.github.com/repos/$irdbRepo/contents${p.isEmpty ? '' : '/$p'}';
+      final l = jsonDecode(await httpGet(url)) as List;
+      items = l
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((e) => e['type'] == 'dir' || (e['name'] as String).endsWith('.ir'))
+          .toList();
+      items.sort((a, b) {
+        if (a['type'] != b['type']) return a['type'] == 'dir' ? -1 : 1;
+        return (a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase());
+      });
+    } catch (x) {
+      err = x.toString();
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> pick(Map<String, dynamic> f) async {
+    setState(() {
+      loading = true;
+      err = null;
+    });
+    try {
+      final b = parseIr(await httpGet(f['download_url'] as String));
+      if (!mounted) return;
+      if (b.isEmpty) {
+        setState(() {
+          loading = false;
+          err = app.t('noButtons');
+        });
+        return;
+      }
+      widget.onPick(b);
+      Navigator.pop(context);
+    } catch (x) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          err = x.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = items
+        .where((e) => q.isEmpty || (e['name'] as String).toLowerCase().contains(q.toLowerCase()))
+        .toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * .82,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            if (path.isNotEmpty)
+              IconButton(
+                onPressed: () {
+                  path.removeLast();
+                  load();
+                },
+                icon: const Icon(Icons.arrow_back),
+              ),
+            Expanded(
+              child: Text(path.isEmpty ? app.t('irdb') : path.join(' / '),
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+          if (path.isEmpty)
+            Text(app.t('irdbHelp'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
+          TextField(
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: app.t('search')),
+            onChanged: (v) => setState(() => q = v),
+          ),
+          if (err != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12))),
+          const SizedBox(height: 6),
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : ListView.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (c, i) {
+                      final e = shown[i];
+                      final dir = e['type'] == 'dir';
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(dir ? Icons.folder : Icons.settings_remote),
+                        title: Text((e['name'] as String).replaceAll('.ir', '')),
+                        onTap: () {
+                          if (dir) {
+                            path.add(e['name'] as String);
+                            load();
+                          } else {
+                            pick(e);
+                          }
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ]),
       ),
     );
   }
@@ -723,12 +1141,12 @@ class DevicesPage extends StatelessWidget {
 class RemotePage extends StatelessWidget {
   const RemotePage({super.key});
 
-  Future<void> send(BuildContext c, IrProfile p, String key) =>
-      sendFrame(c, p.frame(key), key);
+  Future<void> send(BuildContext c, IrProfile p, String key) => sendFrame(c, p.frame(key), key);
 
   Future<void> sendFrame(BuildContext c, IrFrame? f, String key) async {
     final m = ScaffoldMessenger.of(c);
     m.hideCurrentSnackBar();
+    HapticFeedback.lightImpact();
     if (f == null) {
       m.showSnackBar(SnackBar(content: Text(app.t('noCode'))));
       return;
@@ -804,24 +1222,43 @@ class RemotePage extends StatelessWidget {
     }
     final d = matches.first;
     final p = profileById(d.profile);
-    Widget b(Object label, String key, {Color? color}) {
-      final s = app.btn;
-      return SizedBox(
-        width: label is String && label.length > 2 ? s * 1.5 : s,
-        height: s,
-        child: Material(
-          color: color ?? Colors.white12,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(app.shape == 'circle' ? s / 2 : app.shape == 'square' ? 10 : 18),
-              side: const BorderSide(color: Colors.white24)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(app.shape == 'circle' ? s / 2 : 18),
-            onTap: () => send(context, p, key),
-            child: Center(
-                child: label is IconData
-                    ? Icon(label, size: s * .42)
-                    : Text(label as String,
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: s * .26))),
+    final ti = typeOf(d.type);
+    final s = app.btn;
+    final br = BorderRadius.circular(app.shape == 'circle' ? s / 2 : app.shape == 'square' ? 10 : 18);
+
+    Widget round(Widget child, VoidCallback f, {Color? color, double? width}) => SizedBox(
+          width: width ?? s,
+          height: s,
+          child: Material(
+            color: color ?? Colors.white12,
+            shape: RoundedRectangleBorder(borderRadius: br, side: const BorderSide(color: Colors.white24)),
+            child: InkWell(borderRadius: br, onTap: f, child: Center(child: child)),
+          ),
+        );
+
+    Widget b(Object label, String key, {Color? color}) => round(
+          label is IconData
+              ? Icon(label, size: s * .42)
+              : Text(label as String, style: TextStyle(fontWeight: FontWeight.w700, fontSize: s * .26)),
+          () => send(context, p, key),
+          color: color,
+          width: label is String && label.length > 2 ? s * 1.5 : s,
+        );
+
+    Widget cbtn(CustomBtn cb) {
+      final ic = iconFor(cb.label);
+      final short = cb.label.length > 7 ? cb.label.substring(0, 7) : cb.label;
+      return GestureDetector(
+        onLongPress: () => app.change(() => d.custom.remove(cb)),
+        child: Tooltip(
+          message: cb.label,
+          child: round(
+            ic != null
+                ? Icon(ic, size: s * .42)
+                : Text(short, style: TextStyle(fontWeight: FontWeight.w700, fontSize: s * .22)),
+            () => sendFrame(context, cb.frame(), cb.label),
+            color: ic == Icons.power_settings_new ? const Color(0xFFE5484D) : ti.color.withOpacity(.25),
+            width: ic != null ? s : s * 1.3,
           ),
         ),
       );
@@ -830,69 +1267,93 @@ class RemotePage extends StatelessWidget {
     const gap = SizedBox(width: 8, height: 8);
     return ListView(padding: const EdgeInsets.all(16), children: [
       glass(
+        tint: ti.color,
         child: Column(children: [
-          Text(d.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-          Text('${p.name} · ${d.model} · ${d.ver}',
-              textDirection: TextDirection.ltr,
-              style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-          if (p.codes.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            b(Icons.power_settings_new, 'power', color: const Color(0xFFE5484D)),
-            b(Icons.volume_off, 'mute'),
-            b(app.t('input'), 'input'),
-          ]),
-          const SizedBox(height: 16),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-            Column(children: [Text(app.t('vol')), gap, b(Icons.add, 'volUp'), gap, b(Icons.remove, 'volDown')]),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Column(children: [
-                b(Icons.keyboard_arrow_up, 'up'),
-                gap,
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  b(Icons.keyboard_arrow_left, 'left'), gap,
-                  b(app.t('ok'), 'ok', color: app.accentColor.withOpacity(.6)), gap,
-                  b(Icons.keyboard_arrow_right, 'right'),
-                ]),
-                gap,
-                b(Icons.keyboard_arrow_down, 'down'),
+          Row(children: [
+            typeBadge(ti, 64),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(d.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                Text(app.t('t_${d.type}'), style: TextStyle(color: ti.color, fontSize: 13)),
+                Text('${d.brand} ${d.model}'.trim() + (d.ver.isEmpty ? '' : ' · ${d.ver}'),
+                    textDirection: TextDirection.ltr, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
               ]),
             ),
-            Column(children: [Text(app.t('ch')), gap, b(Icons.add, 'chUp'), gap, b(Icons.remove, 'chDown')]),
           ]),
-          const SizedBox(height: 16),
-          Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            b(Icons.arrow_back, 'back'),
-            b(Icons.home_outlined, 'home'),
-            b(Icons.menu, 'menu'),
-          ]),
+          if (p.codes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              b(Icons.power_settings_new, 'power', color: const Color(0xFFE5484D)),
+              b(Icons.volume_off, 'mute'),
+              b(app.t('input'), 'input'),
+            ]),
+            const SizedBox(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              Column(children: [Text(app.t('vol')), gap, b(Icons.add, 'volUp'), gap, b(Icons.remove, 'volDown')]),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Column(children: [
+                  b(Icons.keyboard_arrow_up, 'up'),
+                  gap,
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    b(Icons.keyboard_arrow_left, 'left'), gap,
+                    b(app.t('ok'), 'ok', color: app.accentColor.withOpacity(.6)), gap,
+                    b(Icons.keyboard_arrow_right, 'right'),
+                  ]),
+                  gap,
+                  b(Icons.keyboard_arrow_down, 'down'),
+                ]),
+              ),
+              Column(children: [Text(app.t('ch')), gap, b(Icons.add, 'chUp'), gap, b(Icons.remove, 'chDown')]),
+            ]),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              b(Icons.arrow_back, 'back'),
+              b(Icons.home_outlined, 'home'),
+              b(Icons.menu, 'menu'),
+            ]),
+          ],
+          if (d.custom.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('${app.t('buttons')} (${d.custom.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              for (final cb in d.custom) cbtn(cb),
+            ]),
+            const SizedBox(height: 4),
+            Text(app.t('customHelp'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
           ],
           const SizedBox(height: 14),
           Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            for (final cb in d.custom)
-              GestureDetector(
-                onLongPress: () => app.change(() => d.custom.remove(cb)),
-                child: SizedBox(
-                  height: app.btn,
-                  child: FilledButton.tonal(
-                    onPressed: () => sendFrame(context, cb.frame(), cb.label),
-                    child: Text(cb.label),
-                  ),
-                ),
+            FilledButton.icon(
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => IrdbBrowser(onPick: (btns) {
+                  app.change(() => d.custom.addAll(btns));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(app.t('loaded').replaceAll('%n', '${btns.length}'))));
+                }),
               ),
-            SizedBox(
-              height: app.btn,
-              child: OutlinedButton.icon(
-                onPressed: () => addCustomDialog(context, d),
-                icon: const Icon(Icons.add),
-                label: Text(app.t('addBtn')),
-              ),
+              icon: const Icon(Icons.cloud_download),
+              label: Text(app.t('irdb')),
             ),
+            OutlinedButton.icon(
+              onPressed: () => addCustomDialog(context, d),
+              icon: const Icon(Icons.add),
+              label: Text(app.t('addBtn')),
+            ),
+            if (d.custom.isNotEmpty)
+              TextButton(
+                onPressed: () => app.change(() => d.custom.clear()),
+                child: Text(app.t('clear')),
+              ),
           ]),
-          const SizedBox(height: 6),
-          Text(app.t('customHelp'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(app.t('irNote'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
         ]),
       ),
@@ -922,8 +1383,7 @@ class SettingsPage extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
                     gradient: LinearGradient(colors: bgGradients[i]),
-                    border: Border.all(
-                        color: app.bg == i ? app.accentColor : Colors.white24, width: 3),
+                    border: Border.all(color: app.bg == i ? app.accentColor : Colors.white24, width: 3),
                   ),
                 ),
               ),
@@ -942,8 +1402,7 @@ class SettingsPage extends StatelessWidget {
           title(app.t('shape')),
           SegmentedButton<String>(
             segments: [
-              for (final s in ['round', 'circle', 'square'])
-                ButtonSegment(value: s, label: Text(app.t(s))),
+              for (final s in ['round', 'circle', 'square']) ButtonSegment(value: s, label: Text(app.t(s))),
             ],
             selected: {app.shape},
             onSelectionChanged: (s) => app.change(() => app.shape = s.first),
@@ -1045,3 +1504,5 @@ class _HaSettingsState extends State<HaSettings> {
     );
   }
 }
+
+// END OF FILE
