@@ -300,6 +300,10 @@ const strings = <String, Map<String, String>>{
     'clear': 'مسح الأزرار', 'buttons': 'الأزرار', 'count': 'جهاز', 'irdbHelp': 'اختر النوع ثم الشركة ثم الطراز. المصدر: قاعدة بيانات Flipper-IRDB المفتوحة.',
     't_tv': 'تلفزيون', 't_ac': 'مكيّف', 't_fan': 'مروحة', 't_speaker': 'سماعة / ساوندبار', 't_receiver': 'مضخم صوت',
     't_stb': 'ريسيفر / ستالايت', 't_projector': 'بروجكتر', 't_streamer': 'جهاز بث', 't_light': 'إضاءة',
+    't_dvd': 'مشغل DVD / بلوراي', 't_console': 'جهاز ألعاب', 't_camera': 'كاميرا مراقبة', 't_doorbell': 'جرس باب ذكي',
+    't_alarm': 'نظام إنذار', 't_plug': 'مقبس / مفتاح ذكي', 't_thermostat': 'ثرموستات', 't_cooler': 'مبردة هواء',
+    't_waterheater': 'سخان ماء', 't_washer': 'غسالة', 't_fridge': 'ثلاجة', 't_garage': 'باب كراج / بوابة', 't_router': 'راوتر / شبكة',
+    'suggested': 'اقتراحات الطرازات (اختياري)',
     't_heater': 'مدفأة', 't_purifier': 'منقي هواء', 't_vacuum': 'مكنسة', 't_lock': 'قفل ذكي', 't_curtain': 'ستائر', 't_other': 'أخرى',
   },
   'en': {
@@ -333,6 +337,10 @@ const strings = <String, Map<String, String>>{
     'clear': 'Clear buttons', 'buttons': 'Buttons', 'count': 'devices', 'irdbHelp': 'Pick the type, then brand, then model. Source: the open Flipper-IRDB database.',
     't_tv': 'TV', 't_ac': 'Air conditioner', 't_fan': 'Fan', 't_speaker': 'Speaker / Soundbar', 't_receiver': 'AV receiver',
     't_stb': 'Set-top box', 't_projector': 'Projector', 't_streamer': 'Streamer', 't_light': 'Lighting',
+    't_dvd': 'DVD / Blu-ray', 't_console': 'Game console', 't_camera': 'Camera', 't_doorbell': 'Smart doorbell',
+    't_alarm': 'Alarm system', 't_plug': 'Smart plug / switch', 't_thermostat': 'Thermostat', 't_cooler': 'Air cooler',
+    't_waterheater': 'Water heater', 't_washer': 'Washing machine', 't_fridge': 'Refrigerator', 't_garage': 'Garage door / gate', 't_router': 'Router / network',
+    'suggested': 'Suggested models (optional)',
     't_heater': 'Heater', 't_purifier': 'Air purifier', 't_vacuum': 'Vacuum', 't_lock': 'Smart lock', 't_curtain': 'Curtains', 't_other': 'Other',
   },
 };
@@ -351,6 +359,7 @@ const typeInfos = <TypeInfo>[
     'Samsung', 'LG', 'Sony', 'TCL', 'Hisense', 'Xiaomi', 'Philips', 'Panasonic', 'Toshiba', 'Sharp',
     'Haier', 'Skyworth', 'Vizio', 'Hitachi', 'Sanyo', 'JVC', 'Grundig', 'Telefunken', 'Konka',
     'Changhong', 'Nikai', 'Star-X', 'Geepas', 'Haiwa', 'Tornado', 'Fresh', 'Sansui', 'Funai', 'Insignia', 'Roku TV',
+    'Akai', 'Blaupunkt', 'Medion', 'Loewe', 'Metz', 'Aiwa', 'Vestel', 'Beko', 'Daewoo', 'Westinghouse', 'Hyundai', 'Polaroid', 'Orient', 'Kiriazi', 'Ikon', 'Smart Tech',
   ]),
   TypeInfo('ac', Icons.ac_unit, Color(0xFF22C7E6), [
     'LG', 'Samsung', 'Gree', 'Midea', 'Carrier', 'Daikin', 'Mitsubishi Electric', 'Mitsubishi Heavy',
@@ -402,11 +411,154 @@ const typeInfos = <TypeInfo>[
   TypeInfo('curtain', Icons.blinds, Color(0xFFD6A86A), [
     'Aqara', 'Somfy', 'Dooya', 'Xiaomi', 'Tuya', 'Zemismart', 'IKEA', 'SwitchBot', 'Lutron', 'Hunter Douglas', 'Graywind',
   ]),
+  TypeInfo('dvd', Icons.album, Color(0xFFE879F9), [
+    'Sony', 'Samsung', 'LG', 'Panasonic', 'Philips', 'Pioneer', 'Toshiba', 'Yamaha', 'Oppo', 'Denon', 'Magnavox', 'Cambridge Audio',
+  ]),
+  TypeInfo('console', Icons.sports_esports, Color(0xFF3B82F6), [
+    'PlayStation', 'Xbox', 'Nintendo Switch', 'Steam Deck', 'ASUS ROG Ally', 'Meta Quest',
+  ]),
+  TypeInfo('camera', Icons.videocam, Color(0xFF64748B), [
+    'Hikvision', 'Dahua', 'Ezviz', 'Reolink', 'TP-Link Tapo', 'Xiaomi', 'Imou', 'Arlo', 'Ring', 'Wyze', 'Eufy', 'Google Nest', 'Blink', 'Uniview', 'Axis',
+  ]),
+  TypeInfo('doorbell', Icons.notifications_active, Color(0xFFF59E0B), [
+    'Ring', 'Google Nest', 'Arlo', 'Eufy', 'Ezviz', 'Reolink', 'TP-Link Tapo', 'Xiaomi', 'Aqara', 'Hikvision', 'Dahua', 'Imou', 'Wyze', 'Yale',
+  ]),
+  TypeInfo('alarm', Icons.security, Color(0xFFEF4444), [
+    'Ajax', 'Ring', 'Honeywell', 'Bosch', 'Hikvision', 'Dahua', 'Aqara', 'Yale', 'Abode', 'SimpliSafe', 'Paradox', 'DSC', 'Visonic', 'Tuya',
+  ]),
+  TypeInfo('plug', Icons.power, Color(0xFF14B8A6), [
+    'TP-Link Kasa', 'Tuya', 'Sonoff', 'Shelly', 'Xiaomi', 'Aqara', 'Meross', 'Wemo', 'IKEA', 'Gosund', 'Zemismart', 'Broadlink', 'Philips Hue',
+  ]),
+  TypeInfo('thermostat', Icons.thermostat, Color(0xFFFB7185), [
+    'Google Nest', 'Ecobee', 'Honeywell', 'Tado', 'Netatmo', 'Danfoss', 'Tuya', 'Sensibo', 'Aqara', 'Hive', 'Bosch',
+  ]),
+  TypeInfo('cooler', Icons.water_drop, Color(0xFF38BDF8), [
+    'Symphony', 'Honeywell', 'Crompton', 'Bajaj', 'Havells', 'Tornado', 'Kenwood', 'Olsenmark', 'Geepas', 'Midea', 'Xiaomi', 'Fresh', 'Zamil',
+  ]),
+  TypeInfo('waterheater', Icons.shower, Color(0xFFF97316), [
+    'Ariston', 'Atlantic', 'Bosch', 'Rheem', 'Stiebel Eltron', 'Ferroli', 'Vaillant', 'Midea', 'Tornado', 'Fresh', 'Zanussi', 'Electrolux', 'Haier',
+  ]),
+  TypeInfo('washer', Icons.local_laundry_service, Color(0xFF60A5FA), [
+    'Samsung', 'LG', 'Bosch', 'Siemens', 'Whirlpool', 'Beko', 'Electrolux', 'Haier', 'Midea', 'Hisense', 'Candy', 'Hotpoint', 'Miele',
+    'Panasonic', 'Toshiba', 'Tornado', 'Fresh', 'Zanussi', 'Ariston', 'Indesit',
+  ]),
+  TypeInfo('fridge', Icons.kitchen, Color(0xFF22D3EE), [
+    'Samsung', 'LG', 'Bosch', 'Siemens', 'Whirlpool', 'Beko', 'Electrolux', 'Haier', 'Hisense', 'Hitachi', 'Panasonic', 'Sharp',
+    'Toshiba', 'Midea', 'Tornado', 'Fresh', 'Kiriazi', 'Zanussi', 'Gorenje', 'Miele',
+  ]),
+  TypeInfo('garage', Icons.garage, Color(0xFFA3A3A3), [
+    'Chamberlain', 'LiftMaster', 'Somfy', 'Nice', 'BFT', 'FAAC', 'Came', 'Genie', 'Merlin', 'Tuya', 'Shelly', 'Ryobi', 'Sonoff',
+  ]),
+  TypeInfo('router', Icons.router, Color(0xFF8B8BFF), [
+    'TP-Link', 'Huawei', 'ZTE', 'Xiaomi', 'ASUS', 'Netgear', 'D-Link', 'Linksys', 'Ubiquiti', 'Mikrotik', 'Tenda', 'Cisco', 'Synology',
+  ]),
   TypeInfo('other', Icons.devices_other, Color(0xFF9CA3AF), []),
 ];
 
 TypeInfo typeOf(String id) =>
     typeInfos.firstWhere((t) => t.id == id, orElse: () => typeInfos.last);
+
+
+// ===== Model suggestions (key: type|brand). Common models, not exhaustive. =====
+const modelCatalog = <String, List<String>>{
+  'tv|Samsung': ['QN90C', 'QN90B', 'QN85C', 'S95C OLED', 'S90D', 'Q60C', 'Q70C', 'Q80C', 'The Frame', 'Crystal UHD CU7000', 'CU8000', 'AU7000'],
+  'tv|LG': ['OLED C3', 'OLED C4', 'OLED G3', 'OLED B3', 'QNED85', 'NanoCell 75', 'UQ7500', 'UR7800', 'UP7500'],
+  'tv|Sony': ['Bravia XR A80L', 'Bravia XR A95L', 'X90L', 'X85J', 'X80J', 'KD-55X80J', 'W830K'],
+  'tv|TCL': ['C645', 'C735', 'C805', 'P635', 'P745', 'S5400', 'Q6'],
+  'tv|Hisense': ['A6', 'A7', 'U6', 'U7', 'U8', 'E7'],
+  'tv|Xiaomi': ['TV A Pro', 'TV A2', 'TV Q1', 'TV P1', 'TV F2'],
+  'tv|Philips': ['The One PUS8518', 'OLED808', '6900 series', '7000 series'],
+  'tv|Panasonic': ['HX800', 'JX800', 'LX800'],
+  'ac|LG': ['DUALCOOL', 'Artcool', 'Dual Inverter V', 'Libero'],
+  'ac|Samsung': ['WindFree', 'Digital Inverter', 'AR09', 'AR12'],
+  'ac|Gree': ['Pular', 'Lomo', 'Amber', 'Bora'],
+  'ac|Midea': ['Xtreme Save', 'Blanc', 'Breezeless', 'MSAF'],
+  'ac|Carrier': ['Optimax', 'Xpower', 'Crystal', '42K'],
+  'ac|Daikin': ['Perfera', 'Emura', 'Sensira', 'FTXM'],
+  'ac|Mitsubishi Electric': ['MSZ-LN', 'MSZ-AP', 'MSZ-GE', 'MSZ-HR'],
+  'ac|Panasonic': ['Etherea', 'CS-XU', 'CS-Z'],
+  'ac|Haier': ['Tundra', 'Flexis', 'Pearl'],
+  'ac|TCL': ['Elite', 'Miracle', 'TAC'],
+  'ac|Hisense': ['Energy Pro', 'Wings', 'AS'],
+  'ac|Toshiba': ['Seiya', 'Daiseikai', 'Shorai'],
+  'fan|Dyson': ['Pure Cool TP07', 'Pure Cool Link', 'Cool AM07', 'Purifier Cool TP04'],
+  'fan|Xiaomi': ['Smart Standing Fan 2', 'Standing Fan 1X', 'Smart Tower Fan'],
+  'fan|Rowenta': ['Turbo Silence Extreme', 'Eole Infinite'],
+  'fan|Honeywell': ['QuietSet', 'HT-900', 'TurboForce'],
+  'fan|Philips': ['CX5535', 'CX3550'],
+  'speaker|Sonos': ['Beam', 'Arc', 'Ray', 'Era 100', 'Era 300', 'Move 2', 'Roam'],
+  'speaker|JBL': ['Bar 500', 'Bar 800', 'Charge 5', 'Flip 6', 'Boombox 3', 'PartyBox 310'],
+  'speaker|Bose': ['Smart Soundbar 600', 'Smart Ultra Soundbar', 'SoundLink Flex', 'Home Speaker 500'],
+  'speaker|Samsung': ['HW-Q990C', 'HW-Q800C', 'HW-B550', 'Music Frame'],
+  'speaker|LG': ['S95QR', 'S80QY', 'SP8YA', 'XBOOM Go'],
+  'speaker|Sony': ['HT-A7000', 'HT-A5000', 'HT-S400', 'SRS-XB43'],
+  'speaker|Yamaha': ['SR-B40A', 'True X Bar 50A', 'MusicCast 50'],
+  'speaker|Harman Kardon': ['Citation Bar', 'Aura Studio 4', 'Onyx Studio 8'],
+  'receiver|Denon': ['AVR-X3800H', 'AVR-X2800H', 'AVR-S760H', 'AVR-X1800H'],
+  'receiver|Marantz': ['Cinema 50', 'Cinema 60', 'NR1711', 'SR5015'],
+  'receiver|Yamaha': ['RX-V6A', 'RX-V4A', 'RX-A4A', 'RX-A6A'],
+  'receiver|Onkyo': ['TX-NR6100', 'TX-NR7100', 'TX-SR494'],
+  'receiver|Pioneer': ['VSX-LX305', 'VSX-835', 'VSX-534'],
+  'receiver|Sony': ['STR-DN1080', 'STR-AN1000', 'STR-DH790'],
+  'stb|Dish': ['Hopper 3', 'Joey', 'Wally'],
+  'stb|Sky': ['Sky Q', 'Sky+ HD', 'Sky Glass'],
+  'stb|Cisco': ['DCX3600', 'DCX3400', 'ISB7005'],
+  'stb|Motorola': ['VIP1200', 'DCT2000', 'DCH6416'],
+  'stb|Arris': ['VIP1113', 'DCX3200', 'XG1v4'],
+  'stb|Humax': ['HD Nano', 'HDR-1100S', 'HM9100'],
+  'stb|Strong': ['SRT 8209', 'SRT 7007', 'SRT 2402'],
+  'stb|Starsat': ['SR-X97', 'SR-X980', 'SR-2090'],
+  'projector|Epson': ['EH-TW7100', 'EH-TW5700', 'EB-W49', 'Home Cinema 3800'],
+  'projector|BenQ': ['TK700', 'HT2060', 'W1800', 'GS50'],
+  'projector|Optoma': ['UHD35', 'HD146X', 'GT1080HDR'],
+  'projector|ViewSonic': ['PX701-4K', 'PX747-4K', 'M1+'],
+  'projector|Sony': ['VPL-XW5000', 'VPL-VW290ES', 'VPL-HW65ES'],
+  'projector|Xiaomi': ['Mi Smart Projector 2', 'Mi Laser Projector', 'Redmi Projector'],
+  'streamer|Apple TV': ['Apple TV 4K (3rd gen)', 'Apple TV 4K (2nd gen)', 'Apple TV HD'],
+  'streamer|Roku': ['Streaming Stick 4K', 'Ultra', 'Express', 'Premiere'],
+  'streamer|Amazon Fire TV': ['Fire TV Stick 4K', 'Fire TV Stick Lite', 'Fire TV Cube'],
+  'streamer|Google Chromecast': ['Chromecast with Google TV', 'Chromecast 3rd gen', 'Google TV Streamer'],
+  'streamer|Nvidia Shield': ['Shield TV Pro', 'Shield TV'],
+  'streamer|Xiaomi Mi Box': ['Mi Box S', 'Mi Box 4K', 'TV Stick 4K'],
+  'light|Philips Hue': ['White Ambiance', 'Color Ambiance', 'Lightstrip Plus', 'Go'],
+  'light|IKEA Tradfri': ['E27 bulb', 'GU10 bulb', 'LED driver'],
+  'light|Yeelight': ['Color Bulb 1S', 'LED Strip 1S', 'Ceiling Light'],
+  'light|LIFX': ['Color A19', 'Mini', 'Beam', 'Lightstrip'],
+  'light|Nanoleaf': ['Shapes', 'Lines', 'Essentials', 'Canvas'],
+  'light|TP-Link Kasa': ['KL130', 'KL125', 'KL430'],
+  'vacuum|Roborock': ['S8 Pro Ultra', 'S7 MaxV', 'Q Revo', 'E5'],
+  'vacuum|iRobot Roomba': ['j7+', 's9+', 'i3', 'Combo j7'],
+  'vacuum|Xiaomi': ['Robot Vacuum S10', 'Robot Vacuum X10', 'Mi Robot Vacuum-Mop 2'],
+  'vacuum|Ecovacs': ['Deebot X2 Omni', 'Deebot T20', 'Deebot N8'],
+  'vacuum|Dreame': ['L20 Ultra', 'L10s Ultra', 'D9 Max'],
+  'purifier|Dyson': ['Purifier Cool TP07', 'Purifier Cool TP04', 'Pure Hot+Cool HP04'],
+  'purifier|Xiaomi': ['Air Purifier 4', 'Air Purifier 4 Pro', 'Air Purifier 3H'],
+  'purifier|Philips': ['AC1715', 'AC2887', 'AC3033'],
+  'purifier|Levoit': ['Core 300S', 'Core 400S', 'Vital 200S'],
+  'purifier|Coway': ['Airmega 400', 'AP-1512HH'],
+  'lock|Yale': ['Linus', 'Conexis L1', 'Assure Lock 2'],
+  'lock|Aqara': ['U100', 'U200', 'N200'],
+  'lock|Xiaomi': ['Smart Door Lock 1S', 'Smart Door Lock E10'],
+  'lock|Samsung': ['SHP-DP609', 'SHS-P718'],
+  'lock|August': ['Wi-Fi Smart Lock', 'Smart Lock Pro'],
+  'lock|Nuki': ['Smart Lock 3.0 Pro', 'Smart Lock 4.0'],
+  'curtain|Aqara': ['Curtain Driver E1', 'Roller Shade Driver E1'],
+  'curtain|Somfy': ['Sonesse 30', 'Glydea', 'Tahoma'],
+  'curtain|Dooya': ['DT82TV', 'KT82TN'],
+  'camera|Hikvision': ['DS-2CD2143G2-I', 'DS-2CE72DF0T', 'ColorVu'],
+  'camera|Dahua': ['IPC-HFW2431S', 'HAC-HFW1200', 'Imou Ranger'],
+  'camera|Ezviz': ['C6N', 'C3N', 'H8c', 'BC1'],
+  'camera|Reolink': ['RLC-510A', 'RLC-811A', 'Argus 3 Pro'],
+  'camera|TP-Link Tapo': ['C200', 'C210', 'C310', 'C500'],
+  'washer|Samsung': ['WW90T', 'Bespoke AI', 'EcoBubble'],
+  'washer|LG': ['F4V', 'TurboWash', 'AI DD'],
+  'washer|Bosch': ['Serie 4', 'Serie 6', 'Serie 8'],
+  'fridge|Samsung': ['Bespoke', 'Family Hub', 'RT38'],
+  'fridge|LG': ['InstaView', 'GC-B', 'Door-in-Door'],
+  'console|PlayStation': ['PS5', 'PS5 Slim', 'PS5 Pro', 'PS4 Pro'],
+  'console|Xbox': ['Series X', 'Series S', 'One X'],
+  'console|Nintendo Switch': ['Switch OLED', 'Switch', 'Switch Lite'],
+};
 
 // ===== Home Assistant =====
 const haDomains = ['light', 'switch', 'fan', 'cover', 'lock', 'climate', 'media_player', 'vacuum'];
@@ -1069,6 +1221,19 @@ class _DevicesPageState extends State<DevicesPage> {
                 if (brand == app.t('brandOther') || ti.brands.isEmpty)
                   TextField(controller: other, decoration: InputDecoration(labelText: app.t('brand'))),
                 TextField(controller: model, decoration: InputDecoration(labelText: app.t('model'))),
+                if ((modelCatalog['$type|${brand ?? ''}'] ?? const <String>[]).isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(app.t('suggested'), style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 6, children: [
+                    for (final m in modelCatalog['$type|${brand ?? ''}']!)
+                      ActionChip(
+                        label: Text(m, style: const TextStyle(fontSize: 12)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => set(() => model.text = m),
+                      ),
+                  ]),
+                ],
                 TextField(controller: ver, decoration: InputDecoration(labelText: app.t('version'))),
                 TextField(controller: name, decoration: InputDecoration(labelText: app.t('name'))),
                 const SizedBox(height: 14),
@@ -1743,30 +1908,7 @@ class RemotePage extends StatelessWidget {
             ),
         ]),
       ),
-      const SizedBox(height: 12),
-      glass(
-        tint: ti.color,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            typeBadge(ti, 64),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                Text(app.t('t_${d.type}'), style: TextStyle(color: ti.color, fontSize: 13.5, fontWeight: FontWeight.w600)),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            if (d.brand.isNotEmpty) chip(Icons.business, d.brand),
-            if (d.model.isNotEmpty) chip(Icons.tag, d.model),
-            if (d.ver.isNotEmpty) chip(Icons.system_update_alt, d.ver),
-            if (p.id != 'custom') chip(Icons.settings_remote, p.name),
-          ]),
-        ]),
-      ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 10),
       panel,
     ]);
   }
