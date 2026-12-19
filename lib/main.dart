@@ -716,12 +716,14 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int tab = 0;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: app, builder: (c, _) => body(c));
+
+  Widget body(BuildContext context) {
     final g = bgGradients[app.bg];
     final pages = [
       DevicesPage(onOpen: () => setState(() => tab = 1)),
-      const RemotePage(),
-      const SettingsPage(),
+      RemotePage(),
+      SettingsPage(),
     ];
     return Container(
       decoration: BoxDecoration(
@@ -1428,17 +1430,10 @@ class SettingsPage extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 12),
-      const HaSettings(),
+      HaSettings(),
       const SizedBox(height: 12),
       glass(
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          OutlinedButton(
-            onPressed: () => app.change(() {
-              app.dim = .35; app.icon = 72; app.btn = 60; app.shape = 'round';
-              app.accent = 0; app.bg = 0; app.showVer = true;
-            }),
-            child: Text(app.t('reset')),
-          ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (app.sel != null)
             OutlinedButton(
               onPressed: () => app.change(() {
