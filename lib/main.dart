@@ -290,6 +290,10 @@ const strings = <String, Map<String, String>>{
     'addBtn': 'إضافة زر IR', 'label': 'اسم الزر', 'pronto': 'كود Pronto', 'nec': 'كود NEC', 'code': 'كود Pronto (hex)',
     'addr': 'العنوان (hex)', 'cmd': 'الأمر (hex)', 'badCode': 'الكود غير صالح.',
     'customHelp': 'اضغط مطولاً على أي زر لحذفه.',
+    'okSize': 'حجم زر OK', 'otherBtns': 'أزرار أخرى', 'numbers': 'الأرقام', 'edit': 'تعديل الجهاز',
+    'noCodesHint': 'لا توجد أزرار بعد. حمّل أكواد IR من الإنترنت أو أضف أزراراً يدوياً.',
+    'hello': 'منزلي', 'room': 'الغرفة', 'allRooms': 'الكل',
+    'r_living': 'غرفة المعيشة', 'r_bedroom': 'غرفة النوم', 'r_kitchen': 'المطبخ', 'r_office': 'المكتب', 'r_other': 'أخرى',
     'pickType': 'نوع الجهاز', 'pickBrand': 'الشركة المصنعة', 'brandOther': 'أخرى', 'irdb': 'تحميل أكواد IR من الإنترنت',
     'loaded': 'تم تحميل %n زر', 'noButtons': 'لا توجد أزرار مدعومة في هذا الملف.', 'search': 'بحث',
     'clear': 'مسح الأزرار', 'buttons': 'الأزرار', 'count': 'جهاز', 'irdbHelp': 'اختر النوع ثم الشركة ثم الطراز. المصدر: قاعدة بيانات Flipper-IRDB المفتوحة.',
@@ -318,6 +322,10 @@ const strings = <String, Map<String, String>>{
     'addBtn': 'Add IR button', 'label': 'Button name', 'pronto': 'Pronto code', 'nec': 'NEC code', 'code': 'Pronto code (hex)',
     'addr': 'Address (hex)', 'cmd': 'Command (hex)', 'badCode': 'The code is not valid.',
     'customHelp': 'Long-press any button to delete it.',
+    'okSize': 'OK button size', 'otherBtns': 'Other buttons', 'numbers': 'Numbers', 'edit': 'Edit device',
+    'noCodesHint': 'No buttons yet. Load IR codes online or add buttons manually.',
+    'hello': 'My home', 'room': 'Room', 'allRooms': 'All',
+    'r_living': 'Living room', 'r_bedroom': 'Bedroom', 'r_kitchen': 'Kitchen', 'r_office': 'Office', 'r_other': 'Other',
     'pickType': 'Device type', 'pickBrand': 'Brand', 'brandOther': 'Other', 'irdb': 'Load IR codes online',
     'loaded': 'Loaded %n buttons', 'noButtons': 'No supported buttons in this file.', 'search': 'Search',
     'clear': 'Clear buttons', 'buttons': 'Buttons', 'count': 'devices', 'irdbHelp': 'Pick the type, then brand, then model. Source: the open Flipper-IRDB database.',
@@ -568,6 +576,18 @@ class _HaControlsState extends State<HaControls> {
   }
 }
 
+// ===== Rooms =====
+const roomIds = ['living', 'bedroom', 'kitchen', 'office', 'other'];
+
+IconData roomIcon(String r) => const {
+      'living': Icons.weekend,
+      'bedroom': Icons.bed,
+      'kitchen': Icons.kitchen,
+      'office': Icons.computer,
+      'other': Icons.meeting_room,
+    }[r] ??
+    Icons.meeting_room;
+
 // ===== App state =====
 const bgGradients = <List<Color>>[
   [Color(0xFF0D1B3D), Color(0xFF7B5CFF), Color(0xFF00D4C8)],
@@ -583,26 +603,27 @@ const accents = <Color>[
 ];
 
 class Dev {
-  String id, name, type, brand, model, ver, profile;
+  String id, name, type, brand, model, ver, profile, room;
   List<CustomBtn> custom;
   Dev(this.id, this.name, this.type, this.brand, this.model, this.ver, this.profile,
-      [List<CustomBtn>? c])
+      [List<CustomBtn>? c, this.room = 'living'])
       : custom = c ?? [];
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'type': type, 'brand': brand, 'model': model, 'ver': ver,
-        'profile': profile, 'custom': custom.map((e) => e.toJson()).toList(),
+        'profile': profile, 'room': room, 'custom': custom.map((e) => e.toJson()).toList(),
       };
   factory Dev.fromJson(Map<String, dynamic> j) => Dev(
         j['id'], j['name'], j['type'] ?? 'tv', j['brand'] ?? '', j['model'] ?? '', j['ver'] ?? '',
         j['profile'] ?? 'custom',
         ((j['custom'] ?? []) as List).map((e) => CustomBtn.fromJson(Map<String, dynamic>.from(e))).toList(),
+        j['room'] ?? 'living',
       );
 }
 
 class AppState extends ChangeNotifier {
   String lang = 'ar', shape = 'round';
   int bg = 0, accent = 0;
-  double dim = .35, icon = 72, btn = 60;
+  double dim = .35, icon = 72, btn = 60, ok = 120;
   bool showVer = true;
   String? sel;
   String haUrl = '', haToken = '', haMsg = '';
@@ -621,11 +642,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<Dev> devs = [
-    Dev('1', 'Samsung TV', 'tv', 'Samsung', 'QN90C 65"', 'Tizen 7.0', 'samsung_tv'),
-    Dev('2', 'LG TV', 'tv', 'LG', 'OLED C3', 'webOS 23', 'lg_tv'),
-    Dev('3', 'Sony TV', 'tv', 'Sony', 'KD-55X80J', 'Google TV 12', 'sony_tv'),
-  ];
+  List<Dev> devs = [];
 
   String t(String k) => strings[lang]![k] ?? k;
   Color get accentColor => accents[accent];
@@ -645,6 +662,7 @@ class AppState extends ChangeNotifier {
       dim = (j['dim'] ?? dim).toDouble();
       icon = (j['icon'] ?? icon).toDouble();
       btn = (j['btn'] ?? btn).toDouble();
+      ok = (j['ok'] ?? ok).toDouble();
       showVer = j['showVer'] ?? showVer;
       sel = j['sel'];
       haUrl = j['haUrl'] ?? '';
@@ -653,6 +671,8 @@ class AppState extends ChangeNotifier {
         devs = (j['devs'] as List).map((e) => Dev.fromJson(Map<String, dynamic>.from(e))).toList();
       }
     } catch (_) {}
+    devs.removeWhere((d) => (d.id == '1' || d.id == '2' || d.id == '3') && d.custom.isEmpty);
+    if (sel != null && !devs.any((d) => d.id == sel)) sel = null;
     notifyListeners();
   }
 
@@ -662,7 +682,7 @@ class AppState extends ChangeNotifier {
         'state',
         jsonEncode({
           'lang': lang, 'shape': shape, 'bg': bg, 'accent': accent, 'dim': dim,
-          'icon': icon, 'btn': btn, 'showVer': showVer, 'sel': sel, 'haUrl': haUrl, 'haToken': haToken,
+          'icon': icon, 'btn': btn, 'ok': ok, 'showVer': showVer, 'sel': sel, 'haUrl': haUrl, 'haToken': haToken,
           'devs': devs.map((d) => d.toJson()).toList(),
         }));
   }
@@ -772,7 +792,7 @@ class _ShellState extends State<Shell> {
   }
 }
 
-Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap, Color? tint}) {
+Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap, VoidCallback? onLongPress, Color? tint}) {
   final r = BorderRadius.circular(app.shape == 'square' ? 10 : 22);
   return Material(
     color: tint == null ? Colors.black.withOpacity(.35) : Color.alphaBlend(tint.withOpacity(.16), Colors.black.withOpacity(.4)),
@@ -781,6 +801,7 @@ Widget glass({required Widget child, EdgeInsets? pad, VoidCallback? onTap, Color
     child: InkWell(
       borderRadius: r,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(padding: pad ?? const EdgeInsets.all(14), child: child),
     ),
   );
@@ -813,75 +834,117 @@ class _DevicesPageState extends State<DevicesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final usedTypes = typeInfos.where((t) => app.devs.any((d) => d.type == t.id)).toList();
-    final list = app.devs.where((d) => filter == 'all' || d.type == filter).toList();
+    final usedRooms = roomIds.where((r) => app.devs.any((d) => d.room == r)).toList();
+    final list = app.devs.where((d) => filter == 'all' || d.room == filter).toList();
     final w = app.icon + 110;
+    final cw = (MediaQuery.of(context).size.width - 32 - 12) / 2;
+    final bs = app.icon > cw * .5 ? cw * .5 : app.icon;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      glass(
-        child: Row(children: [
-          const Icon(Icons.home_filled, size: 30),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text('${app.devs.length + app.haEntities.length} ${app.t('count')}',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          ),
-          FilledButton.icon(
-            onPressed: () => addDeviceSheet(context),
-            icon: const Icon(Icons.add),
-            label: Text(app.t('add')),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 12),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, right: 4),
-            child: ChoiceChip(
-              label: Text(app.t('devices')),
-              selected: filter == 'all',
-              onSelected: (_) => setState(() => filter = 'all'),
-            ),
-          ),
-          for (final t in usedTypes)
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(app.t('hello'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+            Text('${app.devs.length + app.haEntities.length} ${app.t('count')}',
+                style: const TextStyle(color: Colors.white70)),
+          ]),
+        ),
+        IconButton.filled(
+          onPressed: () => addDeviceSheet(context),
+          iconSize: 28,
+          tooltip: app.t('add'),
+          icon: const Icon(Icons.add),
+        ),
+      ]),
+      const SizedBox(height: 16),
+      if (usedRooms.isNotEmpty)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: ChoiceChip(
-                avatar: Icon(t.icon, size: 18, color: t.color),
-                label: Text(app.t('t_${t.id}')),
-                selected: filter == t.id,
-                onSelected: (_) => setState(() => filter = t.id),
+                label: Text(app.t('allRooms')),
+                selected: filter == 'all',
+                onSelected: (_) => setState(() => filter = 'all'),
               ),
             ),
-        ]),
-      ),
-      const SizedBox(height: 12),
-      Wrap(spacing: 12, runSpacing: 12, children: [
-        for (final d in list)
-          SizedBox(
-            width: w,
-            child: glass(
-              tint: typeOf(d.type).color,
-              onTap: () {
-                app.change(() => app.sel = d.id);
-                widget.onOpen();
-              },
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                typeBadge(typeOf(d.type), app.icon),
-                const SizedBox(height: 10),
-                Text(d.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                Text(app.t('t_${d.type}'), style: TextStyle(fontSize: 12, color: typeOf(d.type).color)),
-                if (app.showVer) ...[
-                  const SizedBox(height: 2),
-                  Text('${d.brand} ${d.model}'.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                  if (d.ver.isNotEmpty)
-                    Text(d.ver, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
-                ],
-              ]),
+            for (final r in usedRooms)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: ChoiceChip(
+                  avatar: Icon(roomIcon(r), size: 18),
+                  label: Text(app.t('r_$r')),
+                  selected: filter == r,
+                  onSelected: (_) => setState(() => filter = r),
+                ),
+              ),
+          ]),
+        ),
+      const SizedBox(height: 8),
+      if (app.devs.isEmpty)
+        glass(
+          pad: const EdgeInsets.all(28),
+          child: Column(children: [
+            const Icon(Icons.devices_other, size: 52, color: Colors.white54),
+            const SizedBox(height: 12),
+            Text(app.t('none'), textAlign: TextAlign.center),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => addDeviceSheet(context),
+              icon: const Icon(Icons.add),
+              label: Text(app.t('add')),
             ),
+          ]),
+        ),
+      for (final r in roomIds)
+        if (list.any((d) => d.room == r)) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 10),
+            child: Row(children: [
+              Icon(roomIcon(r), size: 20, color: Colors.white70),
+              const SizedBox(width: 8),
+              Text(app.t('r_$r'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+              const SizedBox(width: 8),
+              Text('${list.where((d) => d.room == r).length}', style: const TextStyle(color: Colors.white54)),
+            ]),
           ),
-      ]),
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            for (final d in list.where((d) => d.room == r))
+              SizedBox(
+                width: cw,
+                child: glass(
+                  tint: typeOf(d.type).color,
+                  onTap: () {
+                    app.change(() => app.sel = d.id);
+                    widget.onOpen();
+                  },
+                  onLongPress: () => editDevice(context, d),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      typeBadge(typeOf(d.type), bs),
+                      const Spacer(),
+                      if (Resolver(d).frame('power') != null)
+                        IconButton.filledTonal(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => sendIrFrame(context, Resolver(d).frame('power'), 'power'),
+                          icon: const Icon(Icons.power_settings_new, color: Color(0xFFFF6B6B)),
+                        ),
+                    ]),
+                    const SizedBox(height: 12),
+                    Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+                    const SizedBox(height: 2),
+                    Text(d.brand.isEmpty ? app.t('t_${d.type}') : '${app.t('t_${d.type}')} · ${d.brand}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: typeOf(d.type).color)),
+                    if (app.showVer && (d.model.isNotEmpty || d.ver.isNotEmpty))
+                      Text([d.model, d.ver].where((e) => e.isNotEmpty).join(' · '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+                  ]),
+                ),
+              ),
+          ]),
+        ],
       if (app.haEntities.isNotEmpty) ...[
         const SizedBox(height: 22),
         const Text('Home Assistant', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
@@ -923,6 +986,7 @@ class _DevicesPageState extends State<DevicesPage> {
 
   void addDeviceSheet(BuildContext context) {
     var type = 'tv';
+    var room = 'living';
     String? brand;
     final other = TextEditingController(),
         model = TextEditingController(),
@@ -956,6 +1020,18 @@ class _DevicesPageState extends State<DevicesPage> {
                       }),
                     ),
                 ]),
+                const SizedBox(height: 12),
+                Text(app.t('room'), style: const TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final r in roomIds)
+                    ChoiceChip(
+                      avatar: Icon(roomIcon(r), size: 18),
+                      label: Text(app.t('r_$r')),
+                      selected: room == r,
+                      onSelected: (_) => set(() => room = r),
+                    ),
+                ]),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: brand,
@@ -984,7 +1060,7 @@ class _DevicesPageState extends State<DevicesPage> {
                           : name.text.trim();
                       final id = DateTime.now().millisecondsSinceEpoch.toString();
                       app.change(() {
-                        app.devs.add(Dev(id, nm, type, b, model.text.trim(), ver.text.trim(), pickProfile(type, b)));
+                        app.devs.add(Dev(id, nm, type, b, model.text.trim(), ver.text.trim(), pickProfile(type, b), null, room));
                         app.sel = id;
                       });
                       Navigator.pop(c);
@@ -1140,28 +1216,134 @@ class _IrdbBrowserState extends State<IrdbBrowser> {
 }
 
 // ===== Remote page =====
+const slotAliases = <String, List<String>>{
+  'power': ['power', 'pwr', 'onoff', 'standby', 'powertoggle', 'poweron', 'on', 'off'],
+  'mute': ['mute', 'muting', 'mutetoggle'],
+  'input': ['input', 'source', 'tv/av', 'tvav', 'av', 'inputsource', 'inputselect'],
+  'back': ['back', 'return', 'exit'],
+  'home': ['home'],
+  'menu': ['menu', 'settings', 'setup'],
+  'up': ['up', 'arrowup', 'navup', 'cursorup'],
+  'down': ['down', 'arrowdown', 'navdown', 'cursordown'],
+  'left': ['left', 'arrowleft', 'navleft', 'cursorleft'],
+  'right': ['right', 'arrowright', 'navright', 'cursorright'],
+  'ok': ['ok', 'enter', 'select', 'center', 'confirm'],
+  'chUp': ['ch+', 'chup', 'channelup', 'channel+', 'chnext', 'pageup', 'ch^'],
+  'chDown': ['ch-', 'chdown', 'channeldown', 'channel-', 'chprev', 'pagedown'],
+  'volUp': ['vol+', 'volup', 'volumeup', 'volume+', 'vol^'],
+  'volDown': ['vol-', 'voldown', 'volumedown', 'volume-'],
+  'last': ['last', 'recall', 'prevch', 'swap', 'lastchannel'],
+  'rew': ['rew', 'rewind', 'rw', 'prev', 'previous', 'fastrewind'],
+  'pp': ['pause', 'play', 'playpause', 'play/pause'],
+  'stop': ['stop'],
+  'ff': ['ff', 'fwd', 'forward', 'fastforward', 'next'],
+};
+
+const remoteKeys = [
+  'power', 'mute', 'input', 'back', 'home', 'menu', 'up', 'down', 'left', 'right', 'ok',
+  'chUp', 'chDown', 'volUp', 'volDown', 'last', 'rew', 'pp', 'stop', 'ff',
+  'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9',
+];
+
+String _norm(String s) => s.toLowerCase().replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), '');
+
+class Resolver {
+  final Dev d;
+  final IrProfile p;
+  final Set<CustomBtn> used = {};
+  Resolver(this.d) : p = profileById(d.profile);
+
+  IrFrame? frame(String key) {
+    final f = p.frame(key);
+    if (f != null) return f;
+    final raw = slotAliases[key] ?? (key.startsWith('d') ? [key.substring(1)] : [key]);
+    final al = raw.map(_norm).toSet();
+    for (final c in d.custom) {
+      if (al.contains(_norm(c.label))) {
+        used.add(c);
+        return c.frame();
+      }
+    }
+    return null;
+  }
+}
+
+Future<void> sendIrFrame(BuildContext c, IrFrame? f, String key) async {
+  final m = ScaffoldMessenger.of(c);
+  m.hideCurrentSnackBar();
+  HapticFeedback.lightImpact();
+  if (f == null) {
+    m.showSnackBar(SnackBar(content: Text(app.t('noCode'))));
+    return;
+  }
+  if (!await IrService.hasEmitter()) {
+    m.showSnackBar(SnackBar(content: Text(app.t('noIr'))));
+    return;
+  }
+  final ok = await IrService.transmit(f.freq, f.pattern);
+  m.showSnackBar(SnackBar(
+      duration: const Duration(milliseconds: 900),
+      content: Text('${app.t('sent')}: $key${ok ? '' : ' ✗'}')));
+}
+
+void editDevice(BuildContext context, Dev d) {
+  final name = TextEditingController(text: d.name);
+  final brand = TextEditingController(text: d.brand);
+  final model = TextEditingController(text: d.model);
+  final ver = TextEditingController(text: d.ver);
+  var room = d.room;
+  showDialog(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(app.t('edit')),
+      content: StatefulBuilder(builder: (c, set) => SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: InputDecoration(labelText: app.t('name'))),
+          DropdownButtonFormField<String>(
+            value: room,
+            decoration: InputDecoration(labelText: app.t('room')),
+            items: [for (final r in roomIds) DropdownMenuItem(value: r, child: Text(app.t('r_$r')))],
+            onChanged: (v) => set(() => room = v ?? room),
+          ),
+          TextField(controller: brand, decoration: InputDecoration(labelText: app.t('brand'))),
+          TextField(controller: model, decoration: InputDecoration(labelText: app.t('model'))),
+          TextField(controller: ver, decoration: InputDecoration(labelText: app.t('version'))),
+        ]),
+      )),
+      actions: [
+        TextButton(
+          onPressed: () {
+            app.change(() {
+              app.devs.remove(d);
+              if (app.sel == d.id) app.sel = null;
+            });
+            Navigator.pop(c);
+          },
+          child: Text(app.t('delete'), style: const TextStyle(color: Colors.redAccent)),
+        ),
+        TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
+        FilledButton(
+          onPressed: () {
+            app.change(() {
+              if (name.text.trim().isNotEmpty) d.name = name.text.trim();
+              d.brand = brand.text.trim();
+              d.model = model.text.trim();
+              d.ver = ver.text.trim();
+              d.room = room;
+            });
+            Navigator.pop(c);
+          },
+          child: Text(app.t('save')),
+        ),
+      ],
+    ),
+  );
+}
+
 class RemotePage extends StatelessWidget {
   const RemotePage({super.key});
 
-  Future<void> send(BuildContext c, IrProfile p, String key) => sendFrame(c, p.frame(key), key);
-
-  Future<void> sendFrame(BuildContext c, IrFrame? f, String key) async {
-    final m = ScaffoldMessenger.of(c);
-    m.hideCurrentSnackBar();
-    HapticFeedback.lightImpact();
-    if (f == null) {
-      m.showSnackBar(SnackBar(content: Text(app.t('noCode'))));
-      return;
-    }
-    if (!await IrService.hasEmitter()) {
-      m.showSnackBar(SnackBar(content: Text(app.t('noIr'))));
-      return;
-    }
-    final ok = await IrService.transmit(f.freq, f.pattern);
-    m.showSnackBar(SnackBar(
-        duration: const Duration(milliseconds: 900),
-        content: Text('${app.t('sent')}: $key${ok ? '' : ' ✗'}')));
-  }
+  Future<void> sendFrame(BuildContext c, IrFrame? f, String key) => sendIrFrame(c, f, key);
 
   void addCustomDialog(BuildContext context, Dev d) {
     final label = TextEditingController(), f1 = TextEditingController(), f2 = TextEditingController();
@@ -1218,118 +1400,313 @@ class RemotePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final matches = app.devs.where((d) => d.id == app.sel);
-    if (matches.isEmpty) {
-      return Center(child: Text(app.devs.isEmpty ? app.t('none') : app.t('pick')));
+    if (app.devs.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(app.t('none'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
+        ),
+      );
     }
-    final d = matches.first;
+    final d = app.devs.firstWhere((x) => x.id == app.sel, orElse: () => app.devs.first);
     final p = profileById(d.profile);
     final ti = typeOf(d.type);
-    final s = app.btn;
-    final br = BorderRadius.circular(app.shape == 'circle' ? s / 2 : app.shape == 'square' ? 10 : 18);
+    final r = Resolver(d);
+    final fr = <String, IrFrame?>{for (final k in remoteKeys) k: r.frame(k)};
+    final hasAny = fr.values.any((f) => f != null);
+    final others = d.custom.where((c) => !r.used.contains(c)).toList();
 
-    Widget round(Widget child, VoidCallback f, {Color? color, double? width}) => SizedBox(
-          width: width ?? s,
-          height: s,
+    final s = app.btn * 1.1;
+    final avail = MediaQuery.of(context).size.width - 32 - 40;
+    final maxD = avail < 200 ? 200.0 : avail;
+    final padD = (app.ok * 2.2).clamp(180.0, maxD).toDouble();
+    final okc = app.ok.clamp(60.0, padD * .5).toDouble();
+    const ink = Color(0xFF3A3A3A);
+    const off = Color(0xFFBDBDBD);
+    const red = Color(0xFFE5484D);
+    const shadow = [BoxShadow(color: Color(0x22000000), blurRadius: 14, offset: Offset(0, 5))];
+    final br = BorderRadius.circular(app.shape == 'square' ? 14 : s / 2);
+
+    Widget icon(IconData i, String k, {Color? color, double? size}) =>
+        Icon(i, size: size ?? s * .42, color: fr[k] == null ? off : (color ?? ink));
+
+    Widget white(Widget child, String k, String label, {double? w, double? h, VoidCallback? tap}) => Container(
+          width: w ?? s,
+          height: h ?? s,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: br, boxShadow: shadow),
           child: Material(
-            color: color ?? Colors.white12,
-            shape: RoundedRectangleBorder(borderRadius: br, side: const BorderSide(color: Colors.white24)),
-            child: InkWell(borderRadius: br, onTap: f, child: Center(child: child)),
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: br,
+              onTap: tap ?? () => sendFrame(context, fr[k], label),
+              child: Center(child: child),
+            ),
           ),
         );
 
-    Widget b(Object label, String key, {Color? color}) => round(
-          label is IconData
-              ? Icon(label, size: s * .42)
-              : Text(label as String, style: TextStyle(fontWeight: FontWeight.w700, fontSize: s * .26)),
-          () => send(context, p, key),
-          color: color,
-          width: label is String && label.length > 2 ? s * 1.5 : s,
+    Widget b(IconData i, String k, String label, {Color? color}) =>
+        white(icon(i, k, color: color), k, label);
+
+    Widget pill(String label, String kUp, String kDown) {
+      final half = Radius.circular(s / 2);
+      final col = fr[kUp] == null && fr[kDown] == null ? off : const Color(0xFF666666);
+      return Container(
+        width: s,
+        height: s * 2.4,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(s / 2), boxShadow: shadow),
+        child: Material(
+          color: Colors.transparent,
+          child: Column(children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.vertical(top: half),
+                onTap: () => sendFrame(context, fr[kUp], '$label+'),
+                child: Center(child: icon(Icons.add, kUp)),
+              ),
+            ),
+            Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .26, color: col)),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.vertical(bottom: half),
+                onTap: () => sendFrame(context, fr[kDown], '$label-'),
+                child: Center(child: icon(Icons.remove, kDown)),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    Widget arrow(IconData i, String k, Alignment al) => Align(
+          alignment: al,
+          child: Padding(
+            padding: EdgeInsets.all(padD * .04),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => sendFrame(context, fr[k], k),
+              child: SizedBox(
+                width: okc * .5,
+                height: okc * .5,
+                child: Icon(i, size: okc * .34, color: fr[k] == null ? off : const Color(0xFF555555)),
+              ),
+            ),
+          ),
         );
 
-    Widget cbtn(CustomBtn cb) {
+    final dpad = Container(
+      width: padD,
+      height: padD,
+      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: shadow),
+      child: Stack(children: [
+        arrow(Icons.keyboard_arrow_up, 'up', Alignment.topCenter),
+        arrow(Icons.keyboard_arrow_down, 'down', Alignment.bottomCenter),
+        arrow(Icons.keyboard_arrow_left, 'left', Alignment.centerLeft),
+        arrow(Icons.keyboard_arrow_right, 'right', Alignment.centerRight),
+        Center(
+          child: Container(
+            width: okc,
+            height: okc,
+            decoration: const BoxDecoration(color: Color(0xFFF0F0F0), shape: BoxShape.circle),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => sendFrame(context, fr['ok'], 'ok'),
+                child: Center(
+                  child: Text('OK',
+                      style: TextStyle(
+                          fontSize: okc * .3,
+                          fontWeight: FontWeight.w900,
+                          color: fr['ok'] == null ? off : const Color(0xFF444444))),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    void numbers() => showModalBottomSheet(
+          context: context,
+          builder: (c) => Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(app.t('numbers'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [
+                for (final n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
+                  FilledButton.tonal(
+                    onPressed: () => sendFrame(context, fr['d$n'], '$n'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(72, 56)),
+                    child: Text('$n', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  ),
+              ]),
+            ]),
+          ),
+        );
+
+    Widget otherBtn(CustomBtn cb) {
       final ic = iconFor(cb.label);
-      final short = cb.label.length > 7 ? cb.label.substring(0, 7) : cb.label;
+      final f = cb.frame();
       return GestureDetector(
         onLongPress: () => app.change(() => d.custom.remove(cb)),
         child: Tooltip(
           message: cb.label,
-          child: round(
-            ic != null
-                ? Icon(ic, size: s * .42)
-                : Text(short, style: TextStyle(fontWeight: FontWeight.w700, fontSize: s * .22)),
-            () => sendFrame(context, cb.frame(), cb.label),
-            color: ic == Icons.power_settings_new ? const Color(0xFFE5484D) : ti.color.withOpacity(.25),
-            width: ic != null ? s : s * 1.3,
+          child: Container(
+            width: ic != null ? s : null,
+            height: s,
+            constraints: BoxConstraints(minWidth: s),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: br, boxShadow: shadow),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: br,
+                onTap: () => sendFrame(context, f, cb.label),
+                child: Center(
+                  widthFactor: ic != null ? null : 1,
+                  child: ic != null
+                      ? Icon(ic, size: s * .42, color: ic == Icons.power_settings_new ? red : ink)
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Text(cb.label,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: ink)),
+                        ),
+                ),
+              ),
+            ),
           ),
         ),
       );
     }
 
-    const gap = SizedBox(width: 8, height: 8);
+    Widget chip(IconData i, String t) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(i, size: 14, color: Colors.white70),
+            const SizedBox(width: 6),
+            Text(t, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12.5)),
+          ]),
+        );
+
+    final panel = (hasAny || others.isNotEmpty)
+        ? Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(color: const Color(0xFFF6F6F6), borderRadius: BorderRadius.circular(32)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Column(children: [
+                if (hasAny) ...[
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    b(Icons.volume_off, 'mute', 'mute'),
+                    b(Icons.power_settings_new, 'power', 'power', color: red),
+                    b(Icons.login, 'input', 'input'),
+                  ]),
+                  const SizedBox(height: 18),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    b(Icons.arrow_back, 'back', 'back'),
+                    b(Icons.home_outlined, 'home', 'home'),
+                    b(Icons.menu, 'menu', 'menu'),
+                  ]),
+                  const SizedBox(height: 22),
+                  dpad,
+                  const SizedBox(height: 22),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    pill('CH', 'chUp', 'chDown'),
+                    Column(children: [
+                      b(Icons.swap_horiz, 'last', 'last'),
+                      SizedBox(height: s * .4),
+                      white(
+                        Text('123', style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .3, color: ink)),
+                        'd1',
+                        '123',
+                        tap: numbers,
+                      ),
+                    ]),
+                    pill('VOL', 'volUp', 'volDown'),
+                  ]),
+                  const SizedBox(height: 22),
+                  Container(
+                    height: s * 1.15,
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(s), boxShadow: shadow),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                      for (var n = 0; n < 4; n++)
+                        InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => sendFrame(context, fr[['rew', 'pp', 'stop', 'ff'][n]], ['rew', 'pp', 'stop', 'ff'][n]),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: icon([Icons.fast_rewind, Icons.pause, Icons.stop, Icons.fast_forward][n], ['rew', 'pp', 'stop', 'ff'][n]),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ],
+                if (others.isNotEmpty) ...[
+                  if (hasAny) const SizedBox(height: 26),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('${app.t('otherBtns')} (${others.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [
+                    for (final cb in others) otherBtn(cb),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(app.t('customHelp'), style: const TextStyle(fontSize: 11.5, color: Colors.black45)),
+                ],
+              ]),
+            ),
+          )
+        : glass(child: Text(app.t('noCodesHint'), textAlign: TextAlign.center));
+
     return ListView(padding: const EdgeInsets.all(16), children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final x in app.devs)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: ChoiceChip(
+                avatar: Icon(typeOf(x.type).icon, size: 18, color: typeOf(x.type).color),
+                label: Text(x.name),
+                selected: x.id == d.id,
+                onSelected: (_) => app.change(() => app.sel = x.id),
+              ),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 12),
       glass(
         tint: ti.color,
-        child: Column(children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             typeBadge(ti, 64),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(d.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                Text(app.t('t_${d.type}'), style: TextStyle(color: ti.color, fontSize: 13)),
-                Text('${d.brand} ${d.model}'.trim() + (d.ver.isEmpty ? '' : ' · ${d.ver}'),
-                    textDirection: TextDirection.ltr, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                Text(app.t('t_${d.type}'), style: TextStyle(color: ti.color, fontSize: 13.5, fontWeight: FontWeight.w600)),
               ]),
             ),
+            IconButton(onPressed: () => editDevice(context, d), icon: const Icon(Icons.edit_outlined)),
           ]),
-          if (p.codes.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-              b(Icons.power_settings_new, 'power', color: const Color(0xFFE5484D)),
-              b(Icons.volume_off, 'mute'),
-              b(app.t('input'), 'input'),
-            ]),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              Column(children: [Text(app.t('vol')), gap, b(Icons.add, 'volUp'), gap, b(Icons.remove, 'volDown')]),
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Column(children: [
-                  b(Icons.keyboard_arrow_up, 'up'),
-                  gap,
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    b(Icons.keyboard_arrow_left, 'left'), gap,
-                    b(app.t('ok'), 'ok', color: app.accentColor.withOpacity(.6)), gap,
-                    b(Icons.keyboard_arrow_right, 'right'),
-                  ]),
-                  gap,
-                  b(Icons.keyboard_arrow_down, 'down'),
-                ]),
-              ),
-              Column(children: [Text(app.t('ch')), gap, b(Icons.add, 'chUp'), gap, b(Icons.remove, 'chDown')]),
-            ]),
-            const SizedBox(height: 16),
-            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-              b(Icons.arrow_back, 'back'),
-              b(Icons.home_outlined, 'home'),
-              b(Icons.menu, 'menu'),
-            ]),
-          ],
-          if (d.custom.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text('${app.t('buttons')} (${d.custom.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
-            const SizedBox(height: 8),
-            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-              for (final cb in d.custom) cbtn(cb),
-            ]),
-            const SizedBox(height: 4),
-            Text(app.t('customHelp'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
-          ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (d.brand.isNotEmpty) chip(Icons.business, d.brand),
+            if (d.model.isNotEmpty) chip(Icons.tag, d.model),
+            if (d.ver.isNotEmpty) chip(Icons.system_update_alt, d.ver),
+            if (p.id != 'custom') chip(Icons.settings_remote, p.name),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      panel,
+      const SizedBox(height: 14),
+      glass(
+        child: Column(children: [
           Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
             FilledButton.icon(
               onPressed: () => showModalBottomSheet(
@@ -1401,6 +1778,8 @@ class SettingsPage extends StatelessWidget {
           Slider(value: app.icon, min: 44, max: 120, onChanged: (v) => app.change(() => app.icon = v)),
           title('${app.t('btnSize')}: ${app.btn.round()}'),
           Slider(value: app.btn, min: 44, max: 84, onChanged: (v) => app.change(() => app.btn = v)),
+          title('${app.t('okSize')}: ${app.ok.round()}'),
+          Slider(value: app.ok, min: 70, max: 170, onChanged: (v) => app.change(() => app.ok = v)),
           title(app.t('shape')),
           SegmentedButton<String>(
             segments: [
