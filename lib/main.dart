@@ -291,7 +291,8 @@ const strings = <String, Map<String, String>>{
     'addr': 'العنوان (hex)', 'cmd': 'الأمر (hex)', 'badCode': 'الكود غير صالح.',
     'customHelp': 'اضغط مطولاً على أي زر لحذفه.',
     'okSize': 'حجم زر OK', 'otherBtns': 'أزرار أخرى', 'numbers': 'الأرقام', 'edit': 'تعديل الجهاز',
-    'noCodesHint': 'لا توجد أزرار بعد. حمّل أكواد IR من الإنترنت أو أضف أزراراً يدوياً.',
+    'noCodesHint': 'لا توجد أزرار بعد. حمّل أكواد IR من تبويب الإعدادات.',
+    'rename': 'تغيير اسم الجهاز', 'irSetup': 'أكواد IR للجهاز', 'manageDevices': 'إدارة الأجهزة (الاسم، الغرفة، الحذف)',
     'hello': 'منزلي', 'room': 'الغرفة', 'allRooms': 'الكل',
     'r_living': 'غرفة المعيشة', 'r_bedroom': 'غرفة النوم', 'r_kitchen': 'المطبخ', 'r_office': 'المكتب', 'r_other': 'أخرى',
     'pickType': 'نوع الجهاز', 'pickBrand': 'الشركة المصنعة', 'brandOther': 'أخرى', 'irdb': 'تحميل أكواد IR من الإنترنت',
@@ -323,7 +324,8 @@ const strings = <String, Map<String, String>>{
     'addr': 'Address (hex)', 'cmd': 'Command (hex)', 'badCode': 'The code is not valid.',
     'customHelp': 'Long-press any button to delete it.',
     'okSize': 'OK button size', 'otherBtns': 'Other buttons', 'numbers': 'Numbers', 'edit': 'Edit device',
-    'noCodesHint': 'No buttons yet. Load IR codes online or add buttons manually.',
+    'noCodesHint': 'No buttons yet. Load IR codes from the Settings tab.',
+    'rename': 'Rename device', 'irSetup': 'IR codes for', 'manageDevices': 'Manage devices (name, room, delete)',
     'hello': 'My home', 'room': 'Room', 'allRooms': 'All',
     'r_living': 'Living room', 'r_bedroom': 'Bedroom', 'r_kitchen': 'Kitchen', 'r_office': 'Office', 'r_other': 'Other',
     'pickType': 'Device type', 'pickBrand': 'Brand', 'brandOther': 'Other', 'irdb': 'Load IR codes online',
@@ -755,16 +757,39 @@ class _ShellState extends State<Shell> {
       ),
       child: Container(
         color: Colors.black.withOpacity(app.dim),
-        child: Scaffold(
+        child: PopScope(
+          canPop: tab == 0,
+          onPopInvoked: (didPop) {
+            if (!didPop) setState(() => tab = 0);
+          },
+          child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
-            title: Text(app.t('app'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            automaticallyImplyLeading: false,
+            toolbarHeight: 44,
+            leadingWidth: 44,
+            titleSpacing: tab == 0 ? 16 : 0,
+            leading: tab == 0
+                ? null
+                : IconButton(
+                    tooltip: app.t('back'),
+                    iconSize: 20,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => setState(() => tab = 0),
+                  ),
+            title: Text(app.t('app'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             actions: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: SegmentedButton<String>(
                   showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity(horizontal: -3, vertical: -3),
+                    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+                    textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                  ),
                   segments: const [
                     ButtonSegment(value: 'ar', label: Text('عربي')),
                     ButtonSegment(value: 'en', label: Text('EN')),
@@ -786,6 +811,7 @@ class _ShellState extends State<Shell> {
               NavigationDestination(icon: const Icon(Icons.tune), label: app.t('settings')),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -918,7 +944,6 @@ class _DevicesPageState extends State<DevicesPage> {
                     app.change(() => app.sel = d.id);
                     widget.onOpen();
                   },
-                  onLongPress: () => editDevice(context, d),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       typeBadge(typeOf(d.type), bs),
@@ -1286,6 +1311,35 @@ Future<void> sendIrFrame(BuildContext c, IrFrame? f, String key) async {
       content: Text('${app.t('sent')}: $key${ok ? '' : ' ✗'}')));
 }
 
+void renameDevice(BuildContext context, Dev d) {
+  final name = TextEditingController(text: d.name);
+  showDialog(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(app.t('rename')),
+      content: TextField(
+        controller: name,
+        autofocus: true,
+        decoration: InputDecoration(labelText: app.t('name')),
+        onSubmitted: (_) {
+          if (name.text.trim().isNotEmpty) app.change(() => d.name = name.text.trim());
+          Navigator.pop(c);
+        },
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
+        FilledButton(
+          onPressed: () {
+            if (name.text.trim().isNotEmpty) app.change(() => d.name = name.text.trim());
+            Navigator.pop(c);
+          },
+          child: Text(app.t('save')),
+        ),
+      ],
+    ),
+  );
+}
+
 void editDevice(BuildContext context, Dev d) {
   final name = TextEditingController(text: d.name);
   final brand = TextEditingController(text: d.brand);
@@ -1340,63 +1394,63 @@ void editDevice(BuildContext context, Dev d) {
   );
 }
 
+void addCustomDialog(BuildContext context, Dev d) {
+  final label = TextEditingController(), f1 = TextEditingController(), f2 = TextEditingController();
+  var mode = 'pronto';
+  showDialog(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => AlertDialog(
+        title: Text(app.t('addBtn')),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: label, decoration: InputDecoration(labelText: app.t('label'))),
+            DropdownButtonFormField<String>(
+              value: mode,
+              items: [
+                DropdownMenuItem(value: 'pronto', child: Text(app.t('pronto'))),
+                DropdownMenuItem(value: 'nec', child: Text(app.t('nec'))),
+              ],
+              onChanged: (v) => set(() => mode = v!),
+            ),
+            TextField(
+              controller: f1,
+              maxLines: mode == 'pronto' ? 4 : 1,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(labelText: mode == 'pronto' ? app.t('code') : app.t('addr')),
+            ),
+            if (mode == 'nec')
+              TextField(
+                controller: f2,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(labelText: app.t('cmd')),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
+          FilledButton(
+            onPressed: () {
+              final b = CustomBtn(label.text.trim(), mode, f1.text.trim(), f2.text.trim());
+              if (b.label.isEmpty || b.frame() == null) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(app.t('badCode'))));
+                return;
+              }
+              app.change(() => d.custom.add(b));
+              Navigator.pop(c);
+            },
+            child: Text(app.t('save')),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class RemotePage extends StatelessWidget {
   const RemotePage({super.key});
 
   Future<void> sendFrame(BuildContext c, IrFrame? f, String key) => sendIrFrame(c, f, key);
-
-  void addCustomDialog(BuildContext context, Dev d) {
-    final label = TextEditingController(), f1 = TextEditingController(), f2 = TextEditingController();
-    var mode = 'pronto';
-    showDialog(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
-          title: Text(app.t('addBtn')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: label, decoration: InputDecoration(labelText: app.t('label'))),
-              DropdownButtonFormField<String>(
-                value: mode,
-                items: [
-                  DropdownMenuItem(value: 'pronto', child: Text(app.t('pronto'))),
-                  DropdownMenuItem(value: 'nec', child: Text(app.t('nec'))),
-                ],
-                onChanged: (v) => set(() => mode = v!),
-              ),
-              TextField(
-                controller: f1,
-                maxLines: mode == 'pronto' ? 4 : 1,
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(labelText: mode == 'pronto' ? app.t('code') : app.t('addr')),
-              ),
-              if (mode == 'nec')
-                TextField(
-                  controller: f2,
-                  textDirection: TextDirection.ltr,
-                  decoration: InputDecoration(labelText: app.t('cmd')),
-                ),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: Text(app.t('cancel'))),
-            FilledButton(
-              onPressed: () {
-                final b = CustomBtn(label.text.trim(), mode, f1.text.trim(), f2.text.trim());
-                if (b.label.isEmpty || b.frame() == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(app.t('badCode'))));
-                  return;
-                }
-                app.change(() => d.custom.add(b));
-                Navigator.pop(c);
-              },
-              child: Text(app.t('save')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1428,32 +1482,38 @@ class RemotePage extends StatelessWidget {
     final br = BorderRadius.circular(app.shape == 'square' ? 14 : s / 2);
 
     Widget icon(IconData i, String k, {Color? color, double? size}) =>
-        Icon(i, size: size ?? s * .42, color: fr[k] == null ? off : (color ?? ink));
+        Icon(i, size: size ?? s * .42, color: color ?? ink);
 
-    Widget white(Widget child, String k, String label, {double? w, double? h, VoidCallback? tap}) => Container(
-          width: w ?? s,
-          height: h ?? s,
-          decoration: BoxDecoration(color: Colors.white, borderRadius: br, boxShadow: shadow),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
+    Widget white(Widget child, String k, String label, {double? w, double? h, VoidCallback? tap, Color? bg}) => Opacity(
+          opacity: (tap == null && fr[k] == null) ? .35 : 1,
+          child: Container(
+            width: w ?? s,
+            height: h ?? s,
+            decoration: BoxDecoration(
+              color: bg ?? Colors.white,
               borderRadius: br,
-              onTap: tap ?? () => sendFrame(context, fr[k], label),
-              child: Center(child: child),
+              boxShadow: [BoxShadow(color: (bg ?? Colors.black).withOpacity(bg == null ? .13 : .4), blurRadius: 14, offset: const Offset(0, 5))],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: br,
+                onTap: tap ?? () => sendFrame(context, fr[k], label),
+                child: Center(child: child),
+              ),
             ),
           ),
         );
 
-    Widget b(IconData i, String k, String label, {Color? color}) =>
-        white(icon(i, k, color: color), k, label);
+    Widget b(IconData i, String k, String label, {required Color bg}) =>
+        white(icon(i, k, color: Colors.white), k, label, bg: bg);
 
-    Widget pill(String label, String kUp, String kDown) {
+    Widget pill(String label, String kUp, String kDown, Color c) {
       final half = Radius.circular(s / 2);
-      final col = fr[kUp] == null && fr[kDown] == null ? off : const Color(0xFF666666);
       return Container(
         width: s,
         height: s * 2.4,
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(s / 2), boxShadow: shadow),
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(s / 2), boxShadow: [BoxShadow(color: c.withOpacity(.4), blurRadius: 14, offset: const Offset(0, 5))]),
         child: Material(
           color: Colors.transparent,
           child: Column(children: [
@@ -1461,15 +1521,15 @@ class RemotePage extends StatelessWidget {
               child: InkWell(
                 borderRadius: BorderRadius.vertical(top: half),
                 onTap: () => sendFrame(context, fr[kUp], '$label+'),
-                child: Center(child: icon(Icons.add, kUp)),
+                child: Center(child: Opacity(opacity: fr[kUp] == null ? .4 : 1, child: icon(Icons.add, kUp, color: Colors.white))),
               ),
             ),
-            Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .26, color: col)),
+            Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .26, color: Colors.white)),
             Expanded(
               child: InkWell(
                 borderRadius: BorderRadius.vertical(bottom: half),
                 onTap: () => sendFrame(context, fr[kDown], '$label-'),
-                child: Center(child: icon(Icons.remove, kDown)),
+                child: Center(child: Opacity(opacity: fr[kDown] == null ? .4 : 1, child: icon(Icons.remove, kDown, color: Colors.white))),
               ),
             ),
           ]),
@@ -1487,7 +1547,7 @@ class RemotePage extends StatelessWidget {
               child: SizedBox(
                 width: okc * .5,
                 height: okc * .5,
-                child: Icon(i, size: okc * .34, color: fr[k] == null ? off : const Color(0xFF555555)),
+                child: Opacity(opacity: fr[k] == null ? .35 : 1, child: Icon(i, size: okc * .4, color: ti.color)),
               ),
             ),
           ),
@@ -1496,7 +1556,7 @@ class RemotePage extends StatelessWidget {
     final dpad = Container(
       width: padD,
       height: padD,
-      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: shadow),
+      decoration: BoxDecoration(color: Color.alphaBlend(ti.color.withOpacity(.14), Colors.white), shape: BoxShape.circle, boxShadow: [BoxShadow(color: ti.color.withOpacity(.3), blurRadius: 18, offset: const Offset(0, 6))]),
       child: Stack(children: [
         arrow(Icons.keyboard_arrow_up, 'up', Alignment.topCenter),
         arrow(Icons.keyboard_arrow_down, 'down', Alignment.bottomCenter),
@@ -1506,7 +1566,7 @@ class RemotePage extends StatelessWidget {
           child: Container(
             width: okc,
             height: okc,
-            decoration: const BoxDecoration(color: Color(0xFFF0F0F0), shape: BoxShape.circle),
+            decoration: BoxDecoration(color: ti.color, shape: BoxShape.circle, boxShadow: [BoxShadow(color: ti.color.withOpacity(.5), blurRadius: 14, offset: const Offset(0, 4))]),
             child: Material(
               color: Colors.transparent,
               shape: const CircleBorder(),
@@ -1518,7 +1578,7 @@ class RemotePage extends StatelessWidget {
                       style: TextStyle(
                           fontSize: okc * .3,
                           fontWeight: FontWeight.w900,
-                          color: fr['ok'] == null ? off : const Color(0xFF444444))),
+                          color: fr['ok'] == null ? Colors.white54 : Colors.white)),
                 ),
               ),
             ),
@@ -1593,38 +1653,39 @@ class RemotePage extends StatelessWidget {
     final panel = (hasAny || others.isNotEmpty)
         ? Container(
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(color: const Color(0xFFF6F6F6), borderRadius: BorderRadius.circular(32)),
+            decoration: BoxDecoration(color: Color.alphaBlend(ti.color.withOpacity(.1), const Color(0xFFF6F6F6)), borderRadius: BorderRadius.circular(32)),
             child: Directionality(
               textDirection: TextDirection.ltr,
               child: Column(children: [
                 if (hasAny) ...[
                   Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    b(Icons.volume_off, 'mute', 'mute'),
-                    b(Icons.power_settings_new, 'power', 'power', color: red),
-                    b(Icons.login, 'input', 'input'),
+                    b(Icons.volume_off, 'mute', 'mute', bg: const Color(0xFFFF9F43)),
+                    b(Icons.power_settings_new, 'power', 'power', bg: red),
+                    b(Icons.login, 'input', 'input', bg: const Color(0xFF4C8DFF)),
                   ]),
                   const SizedBox(height: 18),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    b(Icons.arrow_back, 'back', 'back'),
-                    b(Icons.home_outlined, 'home', 'home'),
-                    b(Icons.menu, 'menu', 'menu'),
+                    b(Icons.arrow_back, 'back', 'back', bg: const Color(0xFF1ABC9C)),
+                    b(Icons.home_outlined, 'home', 'home', bg: const Color(0xFF8B5CF6)),
+                    b(Icons.menu, 'menu', 'menu', bg: const Color(0xFFF472B6)),
                   ]),
                   const SizedBox(height: 22),
                   dpad,
                   const SizedBox(height: 22),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                    pill('CH', 'chUp', 'chDown'),
+                    pill('CH', 'chUp', 'chDown', const Color(0xFFA78BFA)),
                     Column(children: [
-                      b(Icons.swap_horiz, 'last', 'last'),
+                      b(Icons.swap_horiz, 'last', 'last', bg: const Color(0xFFFACC15)),
                       SizedBox(height: s * .4),
                       white(
-                        Text('123', style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .3, color: ink)),
+                        Text('123', style: TextStyle(fontWeight: FontWeight.w800, fontSize: s * .3, color: Colors.white)),
                         'd1',
                         '123',
                         tap: numbers,
+                        bg: const Color(0xFF6366F1),
                       ),
                     ]),
-                    pill('VOL', 'volUp', 'volDown'),
+                    pill('VOL', 'volUp', 'volDown', const Color(0xFF2DD4A7)),
                   ]),
                   const SizedBox(height: 22),
                   Container(
@@ -1637,7 +1698,11 @@ class RemotePage extends StatelessWidget {
                           onTap: () => sendFrame(context, fr[['rew', 'pp', 'stop', 'ff'][n]], ['rew', 'pp', 'stop', 'ff'][n]),
                           child: Padding(
                             padding: const EdgeInsets.all(10),
-                            child: icon([Icons.fast_rewind, Icons.pause, Icons.stop, Icons.fast_forward][n], ['rew', 'pp', 'stop', 'ff'][n]),
+                            child: Opacity(
+                              opacity: fr[['rew', 'pp', 'stop', 'ff'][n]] == null ? .35 : 1,
+                              child: icon([Icons.fast_rewind, Icons.pause, Icons.stop, Icons.fast_forward][n], ['rew', 'pp', 'stop', 'ff'][n],
+                                  color: const [Color(0xFF4C8DFF), Color(0xFFFF9F43), Color(0xFFE5484D), Color(0xFF2DD4A7)][n]),
+                            ),
                           ),
                         ),
                     ]),
@@ -1687,11 +1752,10 @@ class RemotePage extends StatelessWidget {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(d.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                 Text(app.t('t_${d.type}'), style: TextStyle(color: ti.color, fontSize: 13.5, fontWeight: FontWeight.w600)),
               ]),
             ),
-            IconButton(onPressed: () => editDevice(context, d), icon: const Icon(Icons.edit_outlined)),
           ]),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1704,38 +1768,6 @@ class RemotePage extends StatelessWidget {
       ),
       const SizedBox(height: 14),
       panel,
-      const SizedBox(height: 14),
-      glass(
-        child: Column(children: [
-          Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            FilledButton.icon(
-              onPressed: () => showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => IrdbBrowser(onPick: (btns) {
-                  app.change(() => d.custom.addAll(btns));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(app.t('loaded').replaceAll('%n', '${btns.length}'))));
-                }),
-              ),
-              icon: const Icon(Icons.cloud_download),
-              label: Text(app.t('irdb')),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => addCustomDialog(context, d),
-              icon: const Icon(Icons.add),
-              label: Text(app.t('addBtn')),
-            ),
-            if (d.custom.isNotEmpty)
-              TextButton(
-                onPressed: () => app.change(() => d.custom.clear()),
-                child: Text(app.t('clear')),
-              ),
-          ]),
-          const SizedBox(height: 10),
-          Text(app.t('irNote'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
-        ]),
-      ),
     ]);
   }
 }
@@ -1811,15 +1843,57 @@ class SettingsPage extends StatelessWidget {
       const SizedBox(height: 12),
       HaSettings(),
       const SizedBox(height: 12),
+      if (app.devs.isNotEmpty) ...[
+        Builder(builder: (context) {
+          final d = app.devs.firstWhere((x) => x.id == app.sel, orElse: () => app.devs.first);
+          return glass(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              title('${app.t('irSetup')}: ${d.name}'),
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                FilledButton.icon(
+                  onPressed: () => showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => IrdbBrowser(onPick: (btns) {
+                      app.change(() => d.custom.addAll(btns));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(app.t('loaded').replaceAll('%n', '${btns.length}'))));
+                    }),
+                  ),
+                  icon: const Icon(Icons.cloud_download),
+                  label: Text(app.t('irdb')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => addCustomDialog(context, d),
+                  icon: const Icon(Icons.add),
+                  label: Text(app.t('addBtn')),
+                ),
+                if (d.custom.isNotEmpty)
+                  TextButton(
+                    onPressed: () => app.change(() => d.custom.clear()),
+                    child: Text('${app.t('clear')} (${d.custom.length})'),
+                  ),
+              ]),
+              const SizedBox(height: 8),
+              Text(app.t('irNote'), style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
+            ]),
+          );
+        }),
+        const SizedBox(height: 12),
+      ],
       glass(
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          if (app.sel != null)
-            OutlinedButton(
-              onPressed: () => app.change(() {
-                app.devs.removeWhere((d) => d.id == app.sel);
-                app.sel = null;
-              }),
-              child: Text(app.t('delete')),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          title(app.t('manageDevices')),
+          if (app.devs.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(app.t('none'), style: const TextStyle(color: Colors.white60))),
+          for (final d in app.devs)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: typeBadge(typeOf(d.type), 40),
+              title: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${app.t('r_${d.room}')}${d.brand.isEmpty ? '' : ' · ${d.brand}'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => editDevice(context, d),
             ),
         ]),
       ),
